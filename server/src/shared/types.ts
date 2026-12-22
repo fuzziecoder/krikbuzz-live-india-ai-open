@@ -1,0 +1,62 @@
+export type ExtraType = 'wide' | 'noball' | 'bye' | 'legbye';
+
+export type WicketKind = 'bowled' | 'caught' | 'lbw' | 'runout' | 'stumped' | 'hitwicket';
+
+export interface Ball {
+  id?: number;
+  match_id: string;
+  seq: number;
+  innings: 1 | 2;
+  over_num: number;
+  ball_in_over: number;
+  batter: string;
+  non_striker: string;
+  bowler: string;
+  runs_bat: number;
+  runs_extras: number;
+  extra_type: ExtraType | null;
+  is_wicket: boolean;
+  wicket_kind: WicketKind | string | null;
+  dismissed_batter: string | null;
+  commentary?: string | null;
+  created_at?: string;
+}
+
+export interface BatterStats {
+  name: string;
+  runs: number;
+  ballsFaced: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  out: boolean;
+}
+
+export interface BowlerStats {
+  name: string;
+  overs: string;
+  legalBalls: number;
+  runsConceded: number;
+  wickets: number;
+  economy: number;
+}
+
+export interface Scoreboard {
+  innings: 1 | 2;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  overs: string;
+  runRate: number;
+  batters: BatterStats[];
+  bowlers: BowlerStats[];
+  currentOver: Ball[];
+}
+
+export type WsServerMessage =
+  | ({ type: 'ball' } & Ball)
+  | { type: 'commentary'; seq: number; text: string }
+  | { type: 'chat'; id: number; matchId: string; userId: number; userName: string; text: string; createdAt: string }
+  | { type: 'prediction_scored'; innings: number; over: number; actualRuns: number }
+  | { type: 'leaderboard'; matchId: string; entries: Array<{ userId: number; name: string; points: number; rank: number }> }
+  | { type: 'innings_summary'; innings: 1 | 2; highlights: string[] };
