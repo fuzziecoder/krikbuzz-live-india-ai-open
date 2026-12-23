@@ -2,6 +2,16 @@ export type ExtraType = 'wide' | 'noball' | 'bye' | 'legbye';
 
 export type WicketKind = 'bowled' | 'caught' | 'lbw' | 'runout' | 'stumped' | 'hitwicket';
 
+export interface Match {
+  id: string;
+  title: string;
+  team_a: string;
+  team_b: string;
+  status: 'upcoming' | 'live' | 'completed';
+  overs_limit: number;
+  created_at?: string;
+}
+
 export interface Ball {
   id?: number;
   match_id: string;

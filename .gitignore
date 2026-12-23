@@ -7,10 +7,14 @@ dist/
 */dist/
 build/
 
-# Environment variables
+# Environment variables & Neon credentials
 .env
 .env.local
 .env.*.local
+server/.env
+server/.env.local
+.neon/
+neon.json
 
 # Logs
 *.log

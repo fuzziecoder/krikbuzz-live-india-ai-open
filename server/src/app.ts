@@ -3,12 +3,23 @@ import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import type { Pool } from 'pg';
 import pinoHttp from 'pino-http';
+import { pool as defaultPool } from './db/pool';
 import { AppError, errorHandler } from './errors';
 import { logger } from './logger';
 import { healthRouter } from './routes/health';
+import { createMatchesRouter } from './routes/matches';
+import { createMatchesService } from './services/matchesService';
 
-export function createApp() {
+export interface AppDeps {
+  pool?: Pool;
+}
+
+export function createApp(deps: AppDeps = {}) {
+  const dbPool = deps.pool ?? defaultPool;
+  const matchesService = createMatchesService(dbPool);
+
   const app = express();
 
   app.use(helmet());
@@ -18,6 +29,7 @@ export function createApp() {
 
   // API routes
   app.use('/api', healthRouter);
+  app.use('/api', createMatchesRouter(matchesService));
 
   app.use('/api', (_req, _res, next) => {
     next(new AppError(404, 'NOT_FOUND', 'API route not found'));
