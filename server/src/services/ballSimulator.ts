@@ -16,6 +16,7 @@ export interface BallSimulatorOptions {
   intervalMs: number;
   rng?: () => number;
   now?: () => number;
+  insertBallFn?: typeof insertBall;
   onBall?: (ball: Ball) => void | Promise<void>;
 }
 
@@ -25,6 +26,7 @@ export class BallSimulator {
   private readonly intervalMs: number;
   private readonly rng: () => number;
   private readonly now: () => number;
+  private readonly insertBallFn: typeof insertBall;
   private readonly onBall?: (ball: Ball) => void | Promise<void>;
 
   private state: SimulatorState | null = null;
@@ -32,7 +34,7 @@ export class BallSimulator {
   private running = false;
   private nextAt = 0;
   private lockClient: PoolClient | null = null;
-  private stepping = false;
+  private stepQueue: Promise<Ball | null> = Promise.resolve(null);
 
   constructor(options: BallSimulatorOptions) {
     this.pool = options.pool;
@@ -40,6 +42,7 @@ export class BallSimulator {
     this.intervalMs = options.intervalMs;
     this.rng = options.rng ?? Math.random;
     this.now = options.now ?? Date.now;
+    this.insertBallFn = options.insertBallFn ?? insertBall;
     this.onBall = options.onBall;
   }
 
@@ -102,7 +105,7 @@ export class BallSimulator {
   private onTick(): void {
     if (!this.running) return;
     this.nextAt += this.intervalMs;
-    // Fire insert + broadcast without blocking the next scheduled tick.
+    // Queue the step without delaying the next scheduled tick.
     void this.step().catch((err) => {
       logger.error({ err, matchId: this.matchId }, 'Simulator step failed');
     });
@@ -118,30 +121,32 @@ export class BallSimulator {
         : createInitialSimulatorState(1, oversLimit);
   }
 
-  /** Generates, persists, and emits one ball. */
-  public async step(): Promise<Ball | null> {
-    if (this.stepping) {
-      return null;
-    }
-    this.stepping = true;
-    try {
-      if (!this.state) {
-        const match = await findMatchById(this.pool, this.matchId);
-        if (!match) return null;
-        await this.initState(match.overs_limit);
-      }
+  /**
+   * Generates, persists, and emits one ball.
+   * Serialized via a promise chain so concurrent or overlapping ticks never race on state or seq.
+   */
+  public step(): Promise<Ball | null> {
+    const next = this.stepQueue.then(() => this.runStep());
+    // Keep the chain alive if a step rejects so subsequent ticks continue.
+    this.stepQueue = next.catch(() => null);
+    return next;
+  }
 
-      const { ball, nextState } = generateNextBall(this.state!, this.rng);
-      const inserted = await insertBall(this.pool, this.matchId, ball);
-      this.state = nextState;
-
-      if (this.onBall) {
-        await this.onBall(inserted);
-      }
-      return inserted;
-    } finally {
-      this.stepping = false;
+  private async runStep(): Promise<Ball | null> {
+    if (!this.state) {
+      const match = await findMatchById(this.pool, this.matchId);
+      if (!match) return null;
+      await this.initState(match.overs_limit);
     }
+
+    const { ball, nextState } = generateNextBall(this.state!, this.rng);
+    const inserted = await this.insertBallFn(this.pool, this.matchId, ball);
+    this.state = nextState;
+
+    if (this.onBall) {
+      await this.onBall(inserted);
+    }
+    return inserted;
   }
 
   public async stop(): Promise<void> {
@@ -150,6 +155,7 @@ export class BallSimulator {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    await this.stepQueue;
     if (this.lockClient) {
       try {
         await this.lockClient.query('SELECT pg_advisory_unlock(hashtext($1))', [

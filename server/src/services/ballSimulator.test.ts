@@ -1,6 +1,6 @@
 import bcrypt from 'bcrypt';
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
 import { computeScoreboard } from '../domain/scoreboard';
 import {
@@ -8,6 +8,7 @@ import {
   createSeededRng,
   generateNextBall,
 } from '../domain/simulator';
+import { insertBall } from '../repositories/ballsRepository';
 import type { Ball } from '../shared/types';
 import { createInMemoryPool } from '../test/inMemoryPg';
 import { BallSimulator } from './ballSimulator';
@@ -15,6 +16,10 @@ import { BallSimulator } from './ballSimulator';
 const TEST_SECRET = 'test-jwt-secret';
 
 describe('BallSimulator & simulator domain', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('counts legal balls and overs accurately, ignoring wides and no-balls in legal count', () => {
     let state = createInitialSimulatorState(1, 20);
     // Sequence of rng values: wide (0.91), noball (0.94), then 6 dots (0.1)
@@ -173,44 +178,85 @@ describe('BallSimulator & simulator domain', () => {
 
   it('schedules ticks drift-free using nextAt += intervalMs and fires immediately when late', async () => {
     vi.useFakeTimers();
-    try {
-      const pool = createInMemoryPool();
-      const tickTimes: number[] = [];
-      let fakeNow = 0;
+    const pool = createInMemoryPool();
+    const tickTimes: number[] = [];
+    let fakeNow = 0;
 
-      const sim = new BallSimulator({
-        pool,
-        matchId: 'demo',
-        intervalMs: 2500,
-        rng: createSeededRng(7),
-        now: () => fakeNow,
-        onBall: async () => {
-          tickTimes.push(fakeNow);
-          // Simulate slow async broadcast/DB work (500ms); must NOT drift nextAt
-          await new Promise((r) => setTimeout(r, 500));
-        },
-      });
+    const sim = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 2500,
+      rng: createSeededRng(7),
+      now: () => fakeNow,
+      onBall: async () => {
+        tickTimes.push(fakeNow);
+        // Simulate slow async broadcast/DB work (500ms); must NOT drift nextAt
+        await new Promise((r) => setTimeout(r, 500));
+      },
+    });
 
-      await sim.start();
+    await sim.start();
 
-      fakeNow = 2500;
-      await vi.advanceTimersByTimeAsync(2500);
-      expect(tickTimes).toEqual([2500]);
+    fakeNow = 2500;
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(tickTimes).toEqual([2500]);
 
-      // Even though onBall took 500ms, the 2nd tick still fires at t=5000 (not 5500)
-      fakeNow = 5000;
-      await vi.advanceTimersByTimeAsync(2500);
-      expect(tickTimes).toEqual([2500, 5000]);
+    // Even though onBall took 500ms, the 2nd tick still fires at t=5000 (not 5500)
+    fakeNow = 5000;
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(tickTimes).toEqual([2500, 5000]);
 
-      // Simulate a late tick: clock jumped to 8000 (past 7500); next tick at 10000 is 2000ms away
-      // and if clock is already past nextAt (10500), delay is 0 -> fires immediately
-      fakeNow = 10500;
-      await vi.advanceTimersByTimeAsync(2500);
-      expect(tickTimes.length).toBeGreaterThanOrEqual(3);
+    // Simulate a late tick: clock jumped to 10500 (past 7500 & 10000); next ticks fire immediately
+    fakeNow = 10500;
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(tickTimes.length).toBeGreaterThanOrEqual(3);
 
-      await sim.stop();
-    } finally {
-      vi.useRealTimers();
+    const stopPromise = sim.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await stopPromise;
+  });
+
+  it('serializes step() calls when insert takes longer than the interval without duplicating ball_in_over', async () => {
+    const pool = createInMemoryPool();
+    const inserted: Ball[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const sim = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 10,
+      rng: () => 0.1, // always legal dot ball -> clean ball_in_over 1..6
+      insertBallFn: async (p, matchId, data) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        // Slow insert: 35ms > 10ms interval
+        await new Promise((r) => setTimeout(r, 35));
+        const ball = await insertBall(p, matchId, data);
+        inFlight -= 1;
+        inserted.push(ball);
+        return ball;
+      },
+    });
+
+    await sim.start();
+    // Let ticks fire at ~10ms, 20ms, 30ms, 40ms while inserts take 35ms each
+    await new Promise((r) => setTimeout(r, 65));
+    await sim.stop();
+
+    expect(maxInFlight).toBe(1);
+    expect(inserted.length).toBeGreaterThanOrEqual(3);
+
+    // Strictly ordered seqs (1, 2, 3...) and strictly ordered ball_in_over (1, 2, 3...) with no duplicates
+    const seqs = inserted.map((b) => b.seq);
+    const expectedSeqs = Array.from({ length: inserted.length }, (_, i) => i + 1);
+    expect(seqs).toEqual(expectedSeqs);
+
+    const ballPositions = inserted.map((b) => `${b.innings}:${b.over_num}.${b.ball_in_over}`);
+    expect(new Set(ballPositions).size).toBe(ballPositions.length);
+    for (let i = 0; i < Math.min(6, inserted.length); i++) {
+      expect(inserted[i].over_num).toBe(0);
+      expect(inserted[i].ball_in_over).toBe(i + 1);
     }
   });
 });
