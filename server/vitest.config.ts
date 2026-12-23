@@ -13,7 +13,7 @@ export default defineConfig({
       ADMIN_EMAIL: 'admin@krikbuzz.test',
       ADMIN_PASSWORD: 'test-admin-password',
       LLM_API_KEY: 'test-llm-key',
-      BALL_INTERVAL_MS: '3000',
+      BALL_INTERVAL_MS: '2500',
     },
   },
 });

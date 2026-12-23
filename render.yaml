@@ -22,7 +22,7 @@ services:
       - key: REDIS_URL
         sync: false
       - key: BALL_INTERVAL_MS
-        value: "3000"
+        value: "2500"
 
 databases:
   - name: krikbuzz-db

@@ -30,7 +30,7 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((val) => (val && val.trim() !== '' ? val.trim() : undefined)),
-  BALL_INTERVAL_MS: z.coerce.number().int().positive().default(3000),
+  BALL_INTERVAL_MS: z.coerce.number().int().positive().default(2500),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

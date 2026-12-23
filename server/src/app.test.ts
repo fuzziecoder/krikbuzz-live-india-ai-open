@@ -27,7 +27,7 @@ describe('loadConfig', () => {
     expect(() => loadConfig({} as NodeJS.ProcessEnv)).toThrow(/Invalid environment configuration/);
   });
 
-  it('defaults BALL_INTERVAL_MS to 3000', () => {
+  it('defaults BALL_INTERVAL_MS to 2500', () => {
     const cfg = loadConfig({
       PORT: '4000',
       DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/krikbuzz',
@@ -36,7 +36,7 @@ describe('loadConfig', () => {
       ADMIN_PASSWORD: 'password',
       LLM_API_KEY: 'key',
     } as NodeJS.ProcessEnv);
-    expect(cfg.BALL_INTERVAL_MS).toBe(3000);
+    expect(cfg.BALL_INTERVAL_MS).toBe(2500);
     expect(cfg.REDIS_URL).toBeUndefined();
   });
 });

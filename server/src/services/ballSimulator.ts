@@ -15,6 +15,7 @@ export interface BallSimulatorOptions {
   matchId: string;
   intervalMs: number;
   rng?: () => number;
+  now?: () => number;
   onBall?: (ball: Ball) => void | Promise<void>;
 }
 
@@ -23,10 +24,13 @@ export class BallSimulator {
   private readonly matchId: string;
   private readonly intervalMs: number;
   private readonly rng: () => number;
+  private readonly now: () => number;
   private readonly onBall?: (ball: Ball) => void | Promise<void>;
 
   private state: SimulatorState | null = null;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  private nextAt = 0;
   private lockClient: PoolClient | null = null;
   private stepping = false;
 
@@ -35,11 +39,12 @@ export class BallSimulator {
     this.matchId = options.matchId;
     this.intervalMs = options.intervalMs;
     this.rng = options.rng ?? Math.random;
+    this.now = options.now ?? Date.now;
     this.onBall = options.onBall;
   }
 
   public isRunning(): boolean {
-    return this.timer !== null;
+    return this.running;
   }
 
   /**
@@ -47,7 +52,7 @@ export class BallSimulator {
    * simulates a given match at a time, then resumes from the last stored ball.
    */
   public async start(): Promise<boolean> {
-    if (this.timer !== null) {
+    if (this.running) {
       return true;
     }
 
@@ -75,13 +80,33 @@ export class BallSimulator {
 
     await this.initState(match.overs_limit);
 
-    this.timer = setInterval(() => {
-      void this.step().catch((err) => {
-        logger.error({ err, matchId: this.matchId }, 'Simulator step failed');
-      });
-    }, this.intervalMs);
+    this.running = true;
+    this.nextAt = this.now() + this.intervalMs;
+    this.scheduleNextTick();
 
     return true;
+  }
+
+  /**
+   * Drift-free scheduler: computes delay from a fixed target timestamp (`nextAt`).
+   * If a tick is late (`nextAt <= now`), `delay` is 0 so the next tick fires immediately.
+   */
+  private scheduleNextTick(): void {
+    if (!this.running) return;
+    const delay = Math.max(0, this.nextAt - this.now());
+    this.timer = setTimeout(() => {
+      this.onTick();
+    }, delay);
+  }
+
+  private onTick(): void {
+    if (!this.running) return;
+    this.nextAt += this.intervalMs;
+    // Fire insert + broadcast without blocking the next scheduled tick.
+    void this.step().catch((err) => {
+      logger.error({ err, matchId: this.matchId }, 'Simulator step failed');
+    });
+    this.scheduleNextTick();
   }
 
   private async initState(oversLimit: number): Promise<void> {
@@ -120,8 +145,9 @@ export class BallSimulator {
   }
 
   public async stop(): Promise<void> {
+    this.running = false;
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
     if (this.lockClient) {

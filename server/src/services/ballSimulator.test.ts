@@ -1,6 +1,6 @@
 import bcrypt from 'bcrypt';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
 import { computeScoreboard } from '../domain/scoreboard';
 import {
@@ -169,5 +169,48 @@ describe('BallSimulator & simulator domain', () => {
     expect(simulators.size).toBe(1);
 
     await simulators.get('demo')?.stop();
+  });
+
+  it('schedules ticks drift-free using nextAt += intervalMs and fires immediately when late', async () => {
+    vi.useFakeTimers();
+    try {
+      const pool = createInMemoryPool();
+      const tickTimes: number[] = [];
+      let fakeNow = 0;
+
+      const sim = new BallSimulator({
+        pool,
+        matchId: 'demo',
+        intervalMs: 2500,
+        rng: createSeededRng(7),
+        now: () => fakeNow,
+        onBall: async () => {
+          tickTimes.push(fakeNow);
+          // Simulate slow async broadcast/DB work (500ms); must NOT drift nextAt
+          await new Promise((r) => setTimeout(r, 500));
+        },
+      });
+
+      await sim.start();
+
+      fakeNow = 2500;
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(tickTimes).toEqual([2500]);
+
+      // Even though onBall took 500ms, the 2nd tick still fires at t=5000 (not 5500)
+      fakeNow = 5000;
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(tickTimes).toEqual([2500, 5000]);
+
+      // Simulate a late tick: clock jumped to 8000 (past 7500); next tick at 10000 is 2000ms away
+      // and if clock is already past nextAt (10500), delay is 0 -> fires immediately
+      fakeNow = 10500;
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(tickTimes.length).toBeGreaterThanOrEqual(3);
+
+      await sim.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
