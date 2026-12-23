@@ -5,24 +5,35 @@ import { runMigrations } from './db/migrate';
 import { pool } from './db/pool';
 import { seedDatabase } from './db/seed';
 import { logger } from './logger';
+import { createPubSub } from './pubsub/pubsub';
 import { BallSimulator } from './services/ballSimulator';
+import { WsHub } from './ws/wsHub';
 
 async function start() {
   await runMigrations(pool);
   await seedDatabase(pool, config);
 
+  const pubsub = createPubSub(config.REDIS_URL);
+  const wsHub = new WsHub(pool, pubsub);
   const simulators = new Map<string, BallSimulator>();
-  const app = createApp({ pool, simulators });
+
+  const onBall = async (ball: Parameters<WsHub['broadcastBall']>[0]) => {
+    await wsHub.broadcastBall(ball);
+  };
+
+  const app = createApp({ pool, simulators, onBall });
 
   const demoSimulator = new BallSimulator({
     pool,
     matchId: 'demo',
     intervalMs: config.BALL_INTERVAL_MS,
+    onBall,
   });
   simulators.set('demo', demoSimulator);
   await demoSimulator.start();
 
   const server = http.createServer(app);
+  wsHub.attachServer(server);
 
   server.listen(config.PORT, () => {
     logger.info({ port: config.PORT }, 'Krikbuzz Live server listening');
@@ -33,6 +44,8 @@ async function start() {
     for (const sim of simulators.values()) {
       await sim.stop();
     }
+    await wsHub.close();
+    await pubsub.close();
     server.close(async () => {
       await pool.end();
       process.exit(0);
