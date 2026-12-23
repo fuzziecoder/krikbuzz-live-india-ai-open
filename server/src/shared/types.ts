@@ -2,6 +2,20 @@ export type ExtraType = 'wide' | 'noball' | 'bye' | 'legbye';
 
 export type WicketKind = 'bowled' | 'caught' | 'lbw' | 'runout' | 'stumped' | 'hitwicket';
 
+export type UserRole = 'fan' | 'admin';
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
 export interface Match {
   id: string;
   title: string;

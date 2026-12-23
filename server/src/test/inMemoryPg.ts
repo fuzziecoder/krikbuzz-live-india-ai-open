@@ -1,9 +1,14 @@
 import type { Pool, PoolClient, QueryResult } from 'pg';
-import type { Ball, Match } from '../shared/types';
+import type { AuthUser, Ball, Match, UserRole } from '../shared/types';
 
 interface CounterRow {
   match_id: string;
   last_seq: number;
+}
+
+interface UserRecord extends AuthUser {
+  password_hash: string;
+  created_at: string;
 }
 
 /**
@@ -15,7 +20,9 @@ export function createInMemoryPool(): Pool {
   const matches = new Map<string, Match>();
   const counters = new Map<string, CounterRow>();
   const balls: Ball[] = [];
+  const users: UserRecord[] = [];
   let nextBallId = 1;
+  let nextUserId = 1;
 
   // Per-match async mutex queue to model FOR UPDATE row locks.
   const matchLocks = new Map<string, Promise<void>>();
@@ -176,6 +183,37 @@ export function createInMemoryPool(): Pool {
         .filter((b) => b.match_id === matchId && b.seq > since)
         .sort((a, b) => a.seq - b.seq);
       return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^SELECT .+ FROM users WHERE email = \$1$/i.test(normalized)) {
+      const email = String(params[0]);
+      const found = users.find((u) => u.email === email);
+      const rows = found ? [found] : [];
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^INSERT INTO users /i.test(normalized)) {
+      const [email, password_hash, name, role] = params as [string, string, string, UserRole];
+      if (users.some((u) => u.email === email)) {
+        const err = new Error('duplicate key value violates unique constraint "users_email_key"') as Error & {
+          code?: string;
+        };
+        err.code = '23505';
+        throw err;
+      }
+      const user: UserRecord = {
+        id: nextUserId++,
+        email,
+        password_hash,
+        name,
+        role,
+        created_at: new Date().toISOString(),
+      };
+      users.push(user);
+      return {
+        rows: [{ id: user.id, email: user.email, name: user.name, role: user.role }],
+        rowCount: 1,
+      } as unknown as QueryResult;
     }
 
     throw new Error(`Unsupported query in inMemoryPg: ${normalized}`);
