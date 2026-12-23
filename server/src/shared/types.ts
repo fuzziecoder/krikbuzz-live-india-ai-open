@@ -78,7 +78,7 @@ export interface Scoreboard {
 }
 
 export type WsServerMessage =
-  | ({ type: 'ball' } & Ball)
+  | ({ type: 'ball'; broadcastAt?: number } & Ball)
   | { type: 'commentary'; seq: number; text: string }
   | { type: 'chat'; id: number; matchId: string; userId: number; userName: string; text: string; createdAt: string }
   | { type: 'prediction_scored'; innings: number; over: number; actualRuns: number }

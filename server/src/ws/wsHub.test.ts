@@ -143,4 +143,46 @@ describe('attachSocketWithReplay & WsHub', () => {
     ws.close();
     expect(receivedSeqs).toEqual([2, 3]);
   });
+
+  it('replays 90 balls in order with no gaps before live balls when connecting with since=0', async () => {
+    const pool = createInMemoryPool();
+    const pubsub = new InMemoryPubSub();
+    const hub = new WsHub(pool, pubsub);
+    hubs.push(hub);
+
+    for (let i = 1; i <= 90; i++) {
+      await insertBall(pool, 'demo', makeBallInput({ ball_in_over: ((i - 1) % 6) + 1 }));
+    }
+
+    const server = http.createServer();
+    servers.push(server);
+    hub.attachServer(server);
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+
+    const receivedSeqs: number[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/ws?matchId=demo&since=0`);
+
+    await new Promise<void>((resolve) => {
+      ws.on('message', (data) => {
+        const msg = JSON.parse(data.toString()) as { type: string; seq: number; broadcastAt?: number };
+        if (msg.type === 'ball') {
+          receivedSeqs.push(msg.seq);
+          if (receivedSeqs.length === 90) {
+            void insertBall(pool, 'demo', makeBallInput({ runs_bat: 6 })).then((b) =>
+              hub.broadcastBall(b),
+            );
+          } else if (receivedSeqs.length === 91) {
+            expect(typeof msg.broadcastAt).toBe('number');
+            resolve();
+          }
+        }
+      });
+    });
+
+    ws.close();
+    expect(receivedSeqs).toEqual(Array.from({ length: 91 }, (_, i) => i + 1));
+    expect(new Set(receivedSeqs).size).toBe(91);
+  });
 });

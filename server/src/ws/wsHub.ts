@@ -34,7 +34,7 @@ export class WsHub {
   }
 
   public async broadcastBall(ball: Ball): Promise<void> {
-    const message: WsServerMessage = { type: 'ball', ...ball };
+    const message: WsServerMessage = { type: 'ball', broadcastAt: Date.now(), ...ball };
     await this.broadcast(ball.match_id, message);
   }
 
