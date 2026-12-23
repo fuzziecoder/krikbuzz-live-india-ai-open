@@ -259,4 +259,55 @@ describe('BallSimulator & simulator domain', () => {
       expect(inserted[i].ball_in_over).toBe(i + 1);
     }
   });
+
+  it('preserves state when insert fails and caps pending ticks at 2', async () => {
+    const pool = createInMemoryPool();
+    let shouldFail = true;
+    let releaseFirstInsert!: () => void;
+    const firstInsertGate = new Promise<void>((resolve) => {
+      releaseFirstInsert = resolve;
+    });
+    let insertCalls = 0;
+
+    const sim = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: () => 0.1, // always legal dot ball
+      insertBallFn: async (p, matchId, data) => {
+        insertCalls += 1;
+        if (insertCalls === 1 && shouldFail) {
+          throw new Error('transient db failure');
+        }
+        if (insertCalls === 2) {
+          await firstInsertGate;
+        }
+        return insertBall(p, matchId, data);
+      },
+    });
+
+    // 1) Failed insert must not advance state: next successful insert still gets over 0, ball 1
+    await expect(sim.step()).rejects.toThrow('transient db failure');
+    shouldFail = false;
+
+    // 2) Fire 4 concurrent step() calls while call #2 is blocked on firstInsertGate.
+    // Cap is 2 (1 active + 1 queued); calls #4 and #5 must be dropped and return null.
+    const p1 = sim.step();
+    const p2 = sim.step();
+    const p3 = sim.step();
+    const p4 = sim.step();
+
+    // Give microtasks a tick to enter insertBallFn for p1
+    await new Promise((r) => setTimeout(r, 10));
+    releaseFirstInsert();
+
+    const [b1, b2, b3, b4] = await Promise.all([p1, p2, p3, p4]);
+    expect(b1).not.toBeNull();
+    expect(b1?.over_num).toBe(0);
+    expect(b1?.ball_in_over).toBe(1); // state was preserved after the failed insert
+    expect(b2).not.toBeNull();
+    expect(b2?.ball_in_over).toBe(2);
+    expect(b3).toBeNull();
+    expect(b4).toBeNull();
+  });
 });

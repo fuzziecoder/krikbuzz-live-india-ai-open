@@ -10,6 +10,8 @@ import { getBallsSince, insertBall } from '../repositories/ballsRepository';
 import { findMatchById } from '../repositories/matchesRepository';
 import type { Ball } from '../shared/types';
 
+const MAX_PENDING_STEPS = 2;
+
 export interface BallSimulatorOptions {
   pool: Pool;
   matchId: string;
@@ -35,6 +37,7 @@ export class BallSimulator {
   private nextAt = 0;
   private lockClient: PoolClient | null = null;
   private stepQueue: Promise<Ball | null> = Promise.resolve(null);
+  private pendingSteps = 0;
 
   constructor(options: BallSimulatorOptions) {
     this.pool = options.pool;
@@ -123,10 +126,23 @@ export class BallSimulator {
 
   /**
    * Generates, persists, and emits one ball.
-   * Serialized via a promise chain so concurrent or overlapping ticks never race on state or seq.
+   * Serialized via a promise chain and capped at MAX_PENDING_STEPS to bound memory under DB stalls.
    */
   public step(): Promise<Ball | null> {
-    const next = this.stepQueue.then(() => this.runStep());
+    if (this.pendingSteps >= MAX_PENDING_STEPS) {
+      logger.warn(
+        { matchId: this.matchId, pendingSteps: this.pendingSteps },
+        'Dropping simulator tick: pending queue full',
+      );
+      return Promise.resolve(null);
+    }
+
+    this.pendingSteps += 1;
+    const next = this.stepQueue
+      .then(() => this.runStep())
+      .finally(() => {
+        this.pendingSteps -= 1;
+      });
     // Keep the chain alive if a step rejects so subsequent ticks continue.
     this.stepQueue = next.catch(() => null);
     return next;
@@ -140,7 +156,15 @@ export class BallSimulator {
     }
 
     const { ball, nextState } = generateNextBall(this.state!, this.rng);
-    const inserted = await this.insertBallFn(this.pool, this.matchId, ball);
+    let inserted: Ball;
+    try {
+      inserted = await this.insertBallFn(this.pool, this.matchId, ball);
+    } catch (err) {
+      logger.error({ err, matchId: this.matchId }, 'Simulator insert failed; state preserved');
+      throw err;
+    }
+
+    // Advance state only after persistence succeeds.
     this.state = nextState;
 
     if (this.onBall) {
