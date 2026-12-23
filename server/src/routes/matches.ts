@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import { requireRole } from '../middleware/auth';
 import type { MatchesService } from '../services/matchesService';
 
 const matchIdParamSchema = z.object({
@@ -10,7 +11,15 @@ const sinceQuerySchema = z.object({
   since: z.coerce.number().int().min(0).default(0),
 });
 
-export function createMatchesRouter(matchesService: MatchesService): Router {
+export interface MatchesRouterOptions {
+  requireAuth?: RequestHandler;
+  onSimulate?: (matchId: string) => Promise<{ status: string; matchId: string }>;
+}
+
+export function createMatchesRouter(
+  matchesService: MatchesService,
+  options: MatchesRouterOptions = {},
+): Router {
   const router = Router();
 
   router.get('/matches', async (_req, res, next) => {
@@ -32,6 +41,24 @@ export function createMatchesRouter(matchesService: MatchesService): Router {
       next(err);
     }
   });
+
+  if (options.requireAuth && options.onSimulate) {
+    const onSimulate = options.onSimulate;
+    router.post(
+      '/matches/:id/simulate',
+      options.requireAuth,
+      requireRole('admin'),
+      async (req, res, next) => {
+        try {
+          const { id } = matchIdParamSchema.parse(req.params);
+          const result = await onSimulate(id);
+          res.status(200).json(result);
+        } catch (err) {
+          next(err);
+        }
+      },
+    );
+  }
 
   return router;
 }

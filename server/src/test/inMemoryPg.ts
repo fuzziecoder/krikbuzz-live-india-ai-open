@@ -21,6 +21,7 @@ export function createInMemoryPool(): Pool {
   const counters = new Map<string, CounterRow>();
   const balls: Ball[] = [];
   const users: UserRecord[] = [];
+  const advisoryLocks = new Set<string>();
   let nextBallId = 1;
   let nextUserId = 1;
 
@@ -214,6 +215,21 @@ export function createInMemoryPool(): Pool {
         rows: [{ id: user.id, email: user.email, name: user.name, role: user.role }],
         rowCount: 1,
       } as unknown as QueryResult;
+    }
+
+    if (/^SELECT pg_try_advisory_lock\(hashtext\(\$1\)\) AS acquired$/i.test(normalized)) {
+      const key = String(params[0]);
+      if (advisoryLocks.has(key)) {
+        return { rows: [{ acquired: false }], rowCount: 1 } as unknown as QueryResult;
+      }
+      advisoryLocks.add(key);
+      return { rows: [{ acquired: true }], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (/^SELECT pg_advisory_unlock\(hashtext\(\$1\)\)$/i.test(normalized)) {
+      const key = String(params[0]);
+      advisoryLocks.delete(key);
+      return { rows: [{ pg_advisory_unlock: true }], rowCount: 1 } as unknown as QueryResult;
     }
 
     throw new Error(`Unsupported query in inMemoryPg: ${normalized}`);

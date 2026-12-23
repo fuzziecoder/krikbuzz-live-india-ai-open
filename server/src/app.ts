@@ -10,25 +10,52 @@ import { pool as defaultPool } from './db/pool';
 import { AppError, errorHandler } from './errors';
 import { logger } from './logger';
 import { createRequireAuth, requireRole } from './middleware/auth';
+import { findMatchById } from './repositories/matchesRepository';
 import { createAuthRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { createMatchesRouter } from './routes/matches';
 import { createAuthService } from './services/authService';
+import { BallSimulator } from './services/ballSimulator';
 import { createMatchesService } from './services/matchesService';
+import type { Ball } from './shared/types';
 
 export interface AppDeps {
   pool?: Pool;
   jwtSecret?: string;
   authRateLimiter?: RequestHandler;
+  ballIntervalMs?: number;
+  onBall?: (ball: Ball) => void | Promise<void>;
+  simulators?: Map<string, BallSimulator>;
 }
 
 export function createApp(deps: AppDeps = {}) {
   const dbPool = deps.pool ?? defaultPool;
   const jwtSecret = deps.jwtSecret ?? config.JWT_SECRET;
+  const ballIntervalMs = deps.ballIntervalMs ?? config.BALL_INTERVAL_MS;
+  const simulators = deps.simulators ?? new Map<string, BallSimulator>();
 
   const authService = createAuthService(dbPool, jwtSecret);
   const matchesService = createMatchesService(dbPool);
   const requireAuth = createRequireAuth(authService);
+
+  const ensureSimulatorRunning = async (matchId: string) => {
+    const match = await findMatchById(dbPool, matchId);
+    if (!match) {
+      throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${matchId}' not found`);
+    }
+    let sim = simulators.get(matchId);
+    if (!sim) {
+      sim = new BallSimulator({
+        pool: dbPool,
+        matchId,
+        intervalMs: ballIntervalMs,
+        onBall: deps.onBall,
+      });
+      simulators.set(matchId, sim);
+    }
+    await sim.start();
+    return { status: 'running', matchId };
+  };
 
   const app = express();
 
@@ -40,9 +67,15 @@ export function createApp(deps: AppDeps = {}) {
   // API routes
   app.use('/api', healthRouter);
   app.use('/api', createAuthRouter(authService, deps.authRateLimiter));
-  app.use('/api', createMatchesRouter(matchesService));
+  app.use(
+    '/api',
+    createMatchesRouter(matchesService, {
+      requireAuth,
+      onSimulate: ensureSimulatorRunning,
+    }),
+  );
 
-  // Admin health check helper route (also used by role middleware tests)
+  // Admin health check helper route
   app.get('/api/admin/ping', requireAuth, requireRole('admin'), (_req, res) => {
     res.status(200).json({ ok: true });
   });

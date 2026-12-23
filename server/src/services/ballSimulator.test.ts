@@ -1,0 +1,173 @@
+import bcrypt from 'bcrypt';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../app';
+import { computeScoreboard } from '../domain/scoreboard';
+import {
+  createInitialSimulatorState,
+  createSeededRng,
+  generateNextBall,
+} from '../domain/simulator';
+import type { Ball } from '../shared/types';
+import { createInMemoryPool } from '../test/inMemoryPg';
+import { BallSimulator } from './ballSimulator';
+
+const TEST_SECRET = 'test-jwt-secret';
+
+describe('BallSimulator & simulator domain', () => {
+  it('counts legal balls and overs accurately, ignoring wides and no-balls in legal count', () => {
+    let state = createInitialSimulatorState(1, 20);
+    // Sequence of rng values: wide (0.91), noball (0.94), then 6 dots (0.1)
+    const rolls = [0.91, 0.94, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+    let idx = 0;
+    const rng = () => rolls[idx++] ?? 0.1;
+
+    const generated: Ball[] = [];
+    for (let i = 0; i < rolls.length; i++) {
+      const res = generateNextBall(state, rng);
+      generated.push({ ...res.ball, match_id: 'demo', seq: i + 1 });
+      state = res.nextState;
+    }
+
+    const board = computeScoreboard(generated);
+    expect(board.legalBalls).toBe(6);
+    expect(board.overs).toBe('1.0');
+    expect(board.runs).toBe(2); // 1 wide + 1 noball
+    expect(state.legalBalls).toBe(6);
+  });
+
+  it('ends innings at 10 wickets and transitions to innings 2, then loops back to innings 1', () => {
+    let state = createInitialSimulatorState(1, 20);
+    // Force 10 wickets (roll 0.97 >= 0.95 -> wicket, then 0.0 -> caught)
+    const alwaysWicket = () => 0.97;
+
+    for (let i = 0; i < 10; i++) {
+      const res = generateNextBall(state, alwaysWicket);
+      expect(res.ball.innings).toBe(1);
+      expect(res.ball.is_wicket).toBe(true);
+      state = res.nextState;
+    }
+
+    expect(state.wickets).toBe(10);
+    // Next ball starts innings 2
+    const innings2First = generateNextBall(state, () => 0.1);
+    expect(innings2First.ball.innings).toBe(2);
+    expect(innings2First.ball.over_num).toBe(0);
+    expect(innings2First.ball.ball_in_over).toBe(1);
+
+    // Force 10 wickets in innings 2 -> loops back to innings 1
+    state = innings2First.nextState;
+    for (let i = 0; i < 10; i++) {
+      const res = generateNextBall(state, alwaysWicket);
+      state = res.nextState;
+    }
+    const loopedInnings1 = generateNextBall(state, () => 0.1);
+    expect(loopedInnings1.ball.innings).toBe(1);
+  });
+
+  it('ends innings at 20 overs (120 legal balls) and transitions to innings 2', () => {
+    let state = createInitialSimulatorState(1, 20);
+    const alwaysDot = () => 0.1;
+
+    for (let i = 0; i < 120; i++) {
+      const res = generateNextBall(state, alwaysDot);
+      expect(res.ball.innings).toBe(1);
+      state = res.nextState;
+    }
+
+    expect(state.legalBalls).toBe(120);
+    const nextInnings = generateNextBall(state, alwaysDot);
+    expect(nextInnings.ball.innings).toBe(2);
+    expect(nextInnings.ball.over_num).toBe(0);
+  });
+
+  it('resumes from the last stored ball on boot and enforces single-instance advisory lock', async () => {
+    const pool = createInMemoryPool();
+    const emitted: Ball[] = [];
+
+    const sim1 = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: createSeededRng(42),
+      onBall: (b) => {
+        emitted.push(b);
+      },
+    });
+
+    expect(await sim1.start()).toBe(true);
+
+    // Second instance cannot acquire advisory lock while sim1 holds it
+    const simBlocked = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: createSeededRng(42),
+    });
+    expect(await simBlocked.start()).toBe(false);
+
+    // Step 4 balls and stop sim1
+    for (let i = 0; i < 4; i++) {
+      await sim1.step();
+    }
+    expect(emitted.map((b) => b.seq)).toEqual([1, 2, 3, 4]);
+    await sim1.stop();
+
+    // New simulator instance resumes from seq 4 -> next ball is seq 5
+    const sim2 = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: createSeededRng(99),
+    });
+    expect(await sim2.start()).toBe(true);
+    const ball5 = await sim2.step();
+    expect(ball5?.seq).toBe(5);
+    await sim2.stop();
+  });
+
+  it('POST /api/matches/:id/simulate enforces 401/403 and is idempotent for admin', async () => {
+    const pool = createInMemoryPool();
+    const simulators = new Map<string, BallSimulator>();
+    const app = createApp({ pool, jwtSecret: TEST_SECRET, ballIntervalMs: 60_000, simulators });
+
+    const noAuth = await request(app).post('/api/matches/demo/simulate');
+    expect(noAuth.status).toBe(401);
+
+    const fanSignup = await request(app).post('/api/auth/signup').send({
+      email: 'fan@example.com',
+      password: 'password123',
+      name: 'Fan',
+    });
+    const fanAttempt = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${fanSignup.body.token}`);
+    expect(fanAttempt.status).toBe(403);
+
+    const adminHash = await bcrypt.hash('adminpass', 4);
+    await pool.query(
+      'INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, $4)',
+      ['admin@krikbuzz.local', adminHash, 'Admin', 'admin'],
+    );
+    const adminLogin = await request(app).post('/api/auth/login').send({
+      email: 'admin@krikbuzz.local',
+      password: 'adminpass',
+    });
+    const adminToken = adminLogin.body.token;
+
+    const first = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ status: 'running', matchId: 'demo' });
+
+    const second = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual({ status: 'running', matchId: 'demo' });
+    expect(simulators.size).toBe(1);
+
+    await simulators.get('demo')?.stop();
+  });
+});
