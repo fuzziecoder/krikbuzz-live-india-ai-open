@@ -12,11 +12,14 @@ import { logger } from './logger';
 import { createRequireAuth, requireRole } from './middleware/auth';
 import { findMatchById } from './repositories/matchesRepository';
 import { createAuthRouter } from './routes/auth';
+import { createChatRouter } from './routes/chat';
 import { healthRouter } from './routes/health';
 import { createMatchesRouter } from './routes/matches';
 import { createPredictionsRouter } from './routes/predictions';
 import { createAuthService } from './services/authService';
 import { BallSimulator } from './services/ballSimulator';
+import { createChatService, type ChatBroadcaster } from './services/chatService';
+import { createLlmClient, type LlmClient } from './services/llmClient';
 import { createMatchesService } from './services/matchesService';
 import { createPredictionsService } from './services/predictionsService';
 import type { Ball } from './shared/types';
@@ -25,9 +28,12 @@ export interface AppDeps {
   pool?: Pool;
   jwtSecret?: string;
   authRateLimiter?: RequestHandler;
+  chatRateLimiter?: RequestHandler;
   ballIntervalMs?: number;
   onBall?: (ball: Ball) => void | Promise<void>;
   simulators?: Map<string, BallSimulator>;
+  llmClient?: LlmClient;
+  broadcaster?: ChatBroadcaster;
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -35,10 +41,12 @@ export function createApp(deps: AppDeps = {}) {
   const jwtSecret = deps.jwtSecret ?? config.JWT_SECRET;
   const ballIntervalMs = deps.ballIntervalMs ?? config.BALL_INTERVAL_MS;
   const simulators = deps.simulators ?? new Map<string, BallSimulator>();
+  const llmClient = deps.llmClient ?? createLlmClient(config.LLM_API_KEY);
 
   const authService = createAuthService(dbPool, jwtSecret);
   const matchesService = createMatchesService(dbPool);
-  const predictionsService = createPredictionsService(dbPool);
+  const predictionsService = createPredictionsService(dbPool, deps.broadcaster);
+  const chatService = createChatService(dbPool, llmClient, deps.broadcaster);
   const requireAuth = createRequireAuth(authService);
 
   const ensureSimulatorRunning = async (matchId: string) => {
@@ -78,6 +86,7 @@ export function createApp(deps: AppDeps = {}) {
     }),
   );
   app.use('/api', createPredictionsRouter(predictionsService, requireAuth));
+  app.use('/api', createChatRouter(chatService, requireAuth, deps.chatRateLimiter));
 
   // Admin health check helper route
   app.get('/api/admin/ping', requireAuth, requireRole('admin'), (_req, res) => {

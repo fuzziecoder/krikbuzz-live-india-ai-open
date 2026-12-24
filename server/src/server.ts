@@ -27,7 +27,7 @@ async function start() {
     });
   };
 
-  const app = createApp({ pool, simulators, onBall });
+  const app = createApp({ pool, simulators, onBall, broadcaster: wsHub });
 
   const demoSimulator = new BallSimulator({
     pool,

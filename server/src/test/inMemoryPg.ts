@@ -22,10 +22,18 @@ export function createInMemoryPool(): Pool {
   const balls: Ball[] = [];
   const users: UserRecord[] = [];
   const predictions: Array<Prediction & { is_settled: boolean }> = [];
+  const chatMessages: Array<{
+    id: number;
+    match_id: string;
+    user_id: number;
+    message: string;
+    created_at: string;
+  }> = [];
   const advisoryLocks = new Set<string>();
   let nextBallId = 1;
   let nextUserId = 1;
   let nextPredictionId = 1;
+  let nextChatId = 1;
 
   // Per-match async mutex queue to model FOR UPDATE row locks.
   const matchLocks = new Map<string, Promise<void>>();
@@ -310,6 +318,19 @@ export function createInMemoryPool(): Pool {
         (a, b) => b.points - a.points || a.user_id - b.user_id,
       );
       return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^INSERT INTO chat_messages /i.test(normalized)) {
+      const [match_id, user_id, message] = params as [string, number, string];
+      const row = {
+        id: nextChatId++,
+        match_id,
+        user_id,
+        message,
+        created_at: new Date().toISOString(),
+      };
+      chatMessages.push(row);
+      return { rows: [row], rowCount: 1 } as unknown as QueryResult;
     }
 
     throw new Error(`Unsupported query in inMemoryPg: ${normalized}`);
