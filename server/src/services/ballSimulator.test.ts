@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app';
 import { computeScoreboard } from '../domain/scoreboard';
 import {
+  TEAM_A_SQUAD,
   createInitialSimulatorState,
   createSeededRng,
   generateNextBall,
@@ -240,8 +241,8 @@ describe('BallSimulator & simulator domain', () => {
     });
 
     await sim.start();
-    // Let ticks fire at ~10ms, 20ms, 30ms, 40ms while inserts take 35ms each
-    await new Promise((r) => setTimeout(r, 65));
+    // Let ticks fire while 35ms inserts are running (allow for Windows ~15ms timer granularity)
+    await new Promise((r) => setTimeout(r, 120));
     await sim.stop();
 
     expect(maxInFlight).toBe(1);
@@ -309,5 +310,51 @@ describe('BallSimulator & simulator domain', () => {
     expect(b2?.ball_in_over).toBe(2);
     expect(b3).toBeNull();
     expect(b4).toBeNull();
+  });
+
+  it('simulates a full innings: ends at 10 wickets or 20 overs, picks unused squad batters in order, and never reuses a dismissed batter', async () => {
+    const pool = createInMemoryPool();
+    const sim = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: createSeededRng(2026),
+    });
+
+    const innings1Balls: Ball[] = [];
+    // Step until innings 2 begins (max 300 deliveries safety bound)
+    for (let i = 0; i < 300; i++) {
+      const ball = await sim.step();
+      if (!ball) break;
+      if (ball.innings === 2) break;
+      innings1Balls.push(ball);
+    }
+
+    const board = computeScoreboard(innings1Balls);
+    expect(board.wickets === 10 || board.legalBalls === 120).toBe(true);
+    expect(board.wickets).toBeLessThanOrEqual(10);
+    expect(board.legalBalls).toBeLessThanOrEqual(120);
+
+    const dismissed = new Set<string>();
+    const seenOrder: string[] = [];
+
+    for (const ball of innings1Balls) {
+      // No previously dismissed batter may appear as striker or non-striker
+      expect(dismissed.has(ball.batter)).toBe(false);
+      expect(dismissed.has(ball.non_striker)).toBe(false);
+
+      if (!seenOrder.includes(ball.batter)) seenOrder.push(ball.batter);
+      if (!seenOrder.includes(ball.non_striker)) seenOrder.push(ball.non_striker);
+
+      if (ball.is_wicket && ball.dismissed_batter) {
+        expect(dismissed.has(ball.dismissed_batter)).toBe(false);
+        dismissed.add(ball.dismissed_batter);
+      }
+    }
+
+    // Batters must appear in exact TEAM_A_SQUAD order (first two may swap strike before first appearance)
+    const expectedPrefix = TEAM_A_SQUAD.slice(0, seenOrder.length);
+    expect(new Set(seenOrder)).toEqual(new Set(expectedPrefix));
+    expect(seenOrder.slice(2)).toEqual(expectedPrefix.slice(2));
   });
 });

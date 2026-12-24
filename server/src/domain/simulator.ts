@@ -81,6 +81,27 @@ function isInningsComplete(state: SimulatorState): boolean {
 }
 
 /**
+ * Replaces the dismissed batter with the next unused batter in squad order.
+ * Because `nextBatterIdx` starts at 2 (after openers 0 and 1) and strictly increments,
+ * a dismissed batter can never re-enter the same innings.
+ */
+function pickNextBatterOnWicket(
+  state: SimulatorState,
+  squadLength: number,
+  dismissedIsNonStriker: boolean,
+): void {
+  state.wickets += 1;
+  if (state.nextBatterIdx < squadLength) {
+    if (dismissedIsNonStriker) {
+      state.nonStrikerIdx = state.nextBatterIdx;
+    } else {
+      state.strikerIdx = state.nextBatterIdx;
+    }
+    state.nextBatterIdx += 1;
+  }
+}
+
+/**
  * Reconstructs simulator state from persisted balls so a restarted server
  * resumes seamlessly from the exact over, ball, and innings.
  */
@@ -112,11 +133,12 @@ export function deriveSimulatorState(
 
     const runOut = ball.wicket_kind === 'runout' || ball.wicket_kind === 'run_out';
     if (ball.is_wicket && (legal || runOut)) {
-      state.wickets += 1;
-      if (state.nextBatterIdx < 11) {
-        state.strikerIdx = state.nextBatterIdx;
-        state.nextBatterIdx += 1;
-      }
+      const battingSquad = state.innings === 1 ? TEAM_A_SQUAD : TEAM_B_SQUAD;
+      const dismissedIsNonStriker =
+        ball.dismissed_batter !== null &&
+        ball.dismissed_batter === battingSquad[state.nonStrikerIdx] &&
+        ball.dismissed_batter !== battingSquad[state.strikerIdx];
+      pickNextBatterOnWicket(state, battingSquad.length, dismissedIsNonStriker);
     } else if (ball.runs_bat % 2 === 1) {
       const tmp = state.strikerIdx;
       state.strikerIdx = state.nonStrikerIdx;
@@ -214,11 +236,7 @@ export function generateNextBall(
   }
 
   if (is_wicket) {
-    state.wickets += 1;
-    if (state.nextBatterIdx < battingSquad.length) {
-      state.strikerIdx = state.nextBatterIdx;
-      state.nextBatterIdx += 1;
-    }
+    pickNextBatterOnWicket(state, battingSquad.length, false);
   } else if (runs_bat % 2 === 1) {
     const tmp = state.strikerIdx;
     state.strikerIdx = state.nonStrikerIdx;
