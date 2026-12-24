@@ -6,7 +6,7 @@ import type { Queryable } from './matchesRepository';
 export type NewBallInput = Omit<Ball, 'id' | 'seq' | 'match_id' | 'created_at'>;
 
 const BALL_COLUMNS = `
-  id, match_id, seq, innings, over_num, ball_in_over,
+  id, match_id, seq, cycle, innings, over_num, ball_in_over,
   batter, non_striker, bowler, runs_bat, runs_extras, extra_type,
   is_wicket, wicket_kind, dismissed_batter, commentary, created_at
 `;
@@ -38,14 +38,15 @@ export async function insertBall(pool: Pool, matchId: string, data: NewBallInput
 
     const insertRes = await client.query<Ball>(
       `INSERT INTO balls (
-        match_id, seq, innings, over_num, ball_in_over,
+        match_id, seq, cycle, innings, over_num, ball_in_over,
         batter, non_striker, bowler, runs_bat, runs_extras, extra_type,
         is_wicket, wicket_kind, dismissed_batter, commentary
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING ${BALL_COLUMNS}`,
       [
         matchId,
         nextSeq,
+        data.cycle ?? 1,
         data.innings,
         data.over_num,
         data.ball_in_over,

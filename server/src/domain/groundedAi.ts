@@ -158,7 +158,7 @@ export function computeFactsAndTemplateAnswer(
       const top = [...board.batters].sort((a, b) => b.runs - a.runs)[0];
       return {
         facts: { name: top.name, runs: top.runs, ballsFaced: top.ballsFaced },
-        templateAnswer: `${top.name} is the top scorer with ${top.runs} runs off ${top.ballsFaced} balls.`,
+        templateAnswer: `${top.name} is the top scorer in the current innings with ${top.runs} runs off ${top.ballsFaced} balls.`,
       };
     }
     case 'top_wicket_taker': {
@@ -166,19 +166,19 @@ export function computeFactsAndTemplateAnswer(
       const top = [...board.bowlers].sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)[0];
       return {
         facts: { name: top.name, wickets: top.wickets, runsConceded: top.runsConceded, overs: top.overs },
-        templateAnswer: `${top.name} leads the bowling with ${top.wickets} wickets for ${top.runsConceded} runs in ${top.overs} overs.`,
+        templateAnswer: `${top.name} leads the bowling in the current innings with ${top.wickets} wickets for ${top.runsConceded} runs in ${top.overs} overs.`,
       };
     }
     case 'current_score': {
       return {
         facts: { innings: board.innings, runs: board.runs, wickets: board.wickets, overs: board.overs },
-        templateAnswer: `Innings ${board.innings} score is ${board.runs}/${board.wickets} in ${board.overs} overs.`,
+        templateAnswer: `Innings ${board.innings} score in the current innings is ${board.runs}/${board.wickets} in ${board.overs} overs.`,
       };
     }
     case 'run_rate': {
       return {
         facts: { runRate: board.runRate, runs: board.runs, overs: board.overs },
-        templateAnswer: `The current run rate is ${board.runRate} (${board.runs} runs in ${board.overs} overs).`,
+        templateAnswer: `The run rate in the current innings is ${board.runRate} (${board.runs} runs in ${board.overs} overs).`,
       };
     }
     case 'last_over': {
@@ -187,7 +187,7 @@ export function computeFactsAndTemplateAnswer(
       const overRuns = board.currentOver.reduce((s, b) => s + b.runs_bat + b.runs_extras, 0);
       return {
         facts: { overNum, deliveries: board.currentOver.length, runs: overRuns },
-        templateAnswer: `Over ${overNum} has ${overRuns} runs from ${board.currentOver.length} deliveries.`,
+        templateAnswer: `Over ${overNum} in the current innings has ${overRuns} runs from ${board.currentOver.length} deliveries.`,
       };
     }
     case 'boundaries_count': {
@@ -195,13 +195,13 @@ export function computeFactsAndTemplateAnswer(
       const sixes = board.batters.reduce((s, b) => s + b.sixes, 0);
       return {
         facts: { fours, sixes, totalBoundaries: fours + sixes },
-        templateAnswer: `There have been ${fours} fours and ${sixes} sixes (${fours + sixes} boundaries total).`,
+        templateAnswer: `There have been ${fours} fours and ${sixes} sixes (${fours + sixes} boundaries total) in the current innings.`,
       };
     }
     case 'wickets_fallen': {
       return {
         facts: { wickets: board.wickets, overs: board.overs },
-        templateAnswer: `${board.wickets} wickets have fallen in ${board.overs} overs.`,
+        templateAnswer: `${board.wickets} wickets have fallen in the current innings (${board.overs} overs).`,
       };
     }
     case 'batter_stats': {
@@ -209,7 +209,7 @@ export function computeFactsAndTemplateAnswer(
       if (!batter) return null;
       return {
         facts: { ...batter },
-        templateAnswer: `${batter.name} has ${batter.runs} runs off ${batter.ballsFaced} balls (${batter.fours} fours, ${batter.sixes} sixes, SR ${batter.strikeRate}).`,
+        templateAnswer: `${batter.name} has ${batter.runs} runs off ${batter.ballsFaced} balls (${batter.fours} fours, ${batter.sixes} sixes, SR ${batter.strikeRate}) in the current innings.`,
       };
     }
     case 'bowler_stats': {
@@ -217,7 +217,7 @@ export function computeFactsAndTemplateAnswer(
       if (!bowler) return null;
       return {
         facts: { ...bowler },
-        templateAnswer: `${bowler.name} has ${bowler.wickets} wickets for ${bowler.runsConceded} runs in ${bowler.overs} overs (econ ${bowler.economy}).`,
+        templateAnswer: `${bowler.name} has ${bowler.wickets} wickets for ${bowler.runsConceded} runs in ${bowler.overs} overs (econ ${bowler.economy}) in the current innings.`,
       };
     }
     case 'partnership': {
@@ -227,7 +227,7 @@ export function computeFactsAndTemplateAnswer(
       const combined = notOut.reduce((s, b) => s + b.runs, 0);
       return {
         facts: { batters: names, combinedRuns: combined },
-        templateAnswer: `Current batters ${names.join(' and ')} have ${combined} combined runs.`,
+        templateAnswer: `Current batters ${names.join(' and ')} have ${combined} combined runs in the current innings.`,
       };
     }
   }

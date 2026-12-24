@@ -42,6 +42,16 @@ export function createMatchesRouter(
     }
   });
 
+  router.get('/matches/:id/scoreboard', async (req, res, next) => {
+    try {
+      const { id } = matchIdParamSchema.parse(req.params);
+      const scoreboard = await matchesService.getScoreboard(id);
+      res.status(200).json({ scoreboard });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   if (options.requireAuth && options.onSimulate) {
     const onSimulate = options.onSimulate;
     router.post(

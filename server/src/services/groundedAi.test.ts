@@ -152,4 +152,43 @@ describe('grounded AI commentary and ask-the-match', () => {
     expect(dhoniAvg.status).toBe(200);
     expect(dhoniAvg.body.answer).toBe(UNSUPPORTED_REFUSAL);
   });
+
+  it('GET /api/matches/:id/scoreboard and Ask top scorer reflect only the current cycle and innings', async () => {
+    const pool = createInMemoryPool();
+    const app = createApp({ pool, jwtSecret: TEST_SECRET });
+
+    // Cycle 1, Innings 1: Rohit scores 6
+    await insertBall(pool, 'demo', {
+      cycle: 1, innings: 1, over_num: 0, ball_in_over: 1,
+      batter: 'Rohit Sharma', non_striker: 'Shubman Gill', bowler: 'Mitchell Starc',
+      runs_bat: 6, runs_extras: 0, extra_type: null, is_wicket: false, wicket_kind: null, dismissed_batter: null, commentary: null,
+    });
+    // Cycle 1, Innings 2: Travis Head scores 4
+    await insertBall(pool, 'demo', {
+      cycle: 1, innings: 2, over_num: 0, ball_in_over: 1,
+      batter: 'Travis Head', non_striker: 'Mitchell Marsh', bowler: 'Jasprit Bumrah',
+      runs_bat: 4, runs_extras: 0, extra_type: null, is_wicket: false, wicket_kind: null, dismissed_batter: null, commentary: null,
+    });
+    // Cycle 2, Innings 1: Rohit scores 2
+    await insertBall(pool, 'demo', {
+      cycle: 2, innings: 1, over_num: 0, ball_in_over: 1,
+      batter: 'Rohit Sharma', non_striker: 'Shubman Gill', bowler: 'Mitchell Starc',
+      runs_bat: 2, runs_extras: 0, extra_type: null, is_wicket: false, wicket_kind: null, dismissed_batter: null, commentary: null,
+    });
+
+    const sbRes = await request(app).get('/api/matches/demo/scoreboard');
+    expect(sbRes.status).toBe(200);
+    expect(sbRes.body.scoreboard.cycle).toBe(2);
+    expect(sbRes.body.scoreboard.innings).toBe(1);
+    expect(sbRes.body.scoreboard.runs).toBe(2);
+
+    const askRes = await request(app)
+      .post('/api/matches/demo/ask')
+      .send({ question: 'Who is the top scorer this innings?' });
+    expect(askRes.status).toBe(200);
+    expect(askRes.body.answer).toContain('Rohit Sharma');
+    expect(askRes.body.answer).toContain('2 runs');
+    expect(askRes.body.answer).toContain('in the current innings');
+    expect(askRes.body.answer).not.toContain('8');
+  });
 });

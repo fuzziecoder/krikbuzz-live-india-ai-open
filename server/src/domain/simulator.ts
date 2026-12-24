@@ -33,6 +33,7 @@ const TEAM_A_BOWLERS = TEAM_A_SQUAD.slice(5, 11);
 const TEAM_B_BOWLERS = TEAM_B_SQUAD.slice(6, 11);
 
 export interface SimulatorState {
+  cycle: number;
   innings: 1 | 2;
   oversLimit: number;
   legalBalls: number;
@@ -58,8 +59,10 @@ export function createSeededRng(seed: number): () => number {
 export function createInitialSimulatorState(
   innings: 1 | 2 = 1,
   oversLimit = 20,
+  cycle = 1,
 ): SimulatorState {
   return {
+    cycle,
     innings,
     oversLimit,
     legalBalls: 0,
@@ -117,12 +120,15 @@ export function deriveSimulatorState(
 
   for (const ball of balls) {
     if (isInningsComplete(state)) {
-      state = createInitialSimulatorState(state.innings === 1 ? 2 : 1, oversLimit);
+      const nextInnings = state.innings === 1 ? 2 : 1;
+      const nextCycle = nextInnings === 1 ? state.cycle + 1 : state.cycle;
+      state = createInitialSimulatorState(nextInnings, oversLimit, nextCycle);
     }
 
     // If persisted innings jumped (e.g. from external seed), align with ball.innings
     if (ball.innings !== state.innings) {
-      state = createInitialSimulatorState(ball.innings, oversLimit);
+      const nextCycle = ball.innings === 1 && state.innings === 2 ? state.cycle + 1 : (ball.cycle ?? state.cycle);
+      state = createInitialSimulatorState(ball.innings, oversLimit, nextCycle);
     }
 
     const legal = isLegalBall(ball);
@@ -155,7 +161,9 @@ export function deriveSimulatorState(
   }
 
   if (isInningsComplete(state)) {
-    return createInitialSimulatorState(state.innings === 1 ? 2 : 1, oversLimit);
+    const nextInnings = state.innings === 1 ? 2 : 1;
+    const nextCycle = nextInnings === 1 ? state.cycle + 1 : state.cycle;
+    return createInitialSimulatorState(nextInnings, oversLimit, nextCycle);
   }
 
   return state;
@@ -169,9 +177,14 @@ export function generateNextBall(
   prevState: SimulatorState,
   rng: () => number = Math.random,
 ): { ball: NewBallInput; nextState: SimulatorState } {
-  const state: SimulatorState = isInningsComplete(prevState)
-    ? createInitialSimulatorState(prevState.innings === 1 ? 2 : 1, prevState.oversLimit)
-    : { ...prevState };
+  let state: SimulatorState;
+  if (isInningsComplete(prevState)) {
+    const nextInnings = prevState.innings === 1 ? 2 : 1;
+    const nextCycle = nextInnings === 1 ? prevState.cycle + 1 : prevState.cycle;
+    state = createInitialSimulatorState(nextInnings, prevState.oversLimit, nextCycle);
+  } else {
+    state = { ...prevState };
+  }
 
   const battingSquad = state.innings === 1 ? TEAM_A_SQUAD : TEAM_B_SQUAD;
   const bowlingSquad = state.innings === 1 ? TEAM_B_BOWLERS : TEAM_A_BOWLERS;
@@ -214,6 +227,7 @@ export function generateNextBall(
   }
 
   const ball: NewBallInput = {
+    cycle: state.cycle,
     innings: state.innings,
     over_num: overNum,
     ball_in_over: ballInOver,

@@ -51,6 +51,7 @@ export interface Ball {
   id?: number;
   match_id: string;
   seq: number;
+  cycle?: number;
   innings: 1 | 2;
   over_num: number;
   ball_in_over: number;
@@ -87,7 +88,9 @@ export interface BowlerStats {
 }
 
 export interface Scoreboard {
+  cycle?: number;
   innings: 1 | 2;
+  target?: number | null;
   runs: number;
   wickets: number;
   legalBalls: number;

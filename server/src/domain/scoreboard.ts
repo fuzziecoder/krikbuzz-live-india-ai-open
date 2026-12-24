@@ -19,7 +19,51 @@ function isRunOut(wicketKind: string | null): boolean {
 }
 
 /**
- * Pure scoreboard computation from an ordered list of balls.
+ * Resolves each ball's effective cycle: uses `ball.cycle` when present,
+ * or infers a new cycle whenever innings 1 restarts after innings 2.
+ */
+function withResolvedCycles(balls: readonly Ball[]): Array<{ ball: Ball; cycle: number }> {
+  let inferredCycle = 1;
+  let prevInnings: number | null = null;
+
+  return balls.map((ball) => {
+    if (prevInnings === 2 && ball.innings === 1) {
+      inferredCycle += 1;
+    }
+    prevInnings = ball.innings;
+    return {
+      ball,
+      cycle: ball.cycle ?? inferredCycle,
+    };
+  });
+}
+
+/**
+ * Selects only the balls belonging to the current cycle and current innings
+ * (determined by the latest ball).
+ */
+export function selectCurrentInningsBalls(balls: readonly Ball[]): Ball[] {
+  if (balls.length === 0) return [];
+  const resolved = withResolvedCycles(balls);
+  const latest = resolved[resolved.length - 1];
+  return resolved
+    .filter((item) => item.cycle === latest.cycle && item.ball.innings === latest.ball.innings)
+    .map((item) => item.ball);
+}
+
+function computeRunsForBalls(balls: readonly Ball[]): number {
+  let runs = 0;
+  for (const ball of balls) {
+    const isWide = ball.extra_type === 'wide';
+    const isNoBall = ball.extra_type === 'noball';
+    const extras = isWide || isNoBall ? Math.max(1, ball.runs_extras) : ball.runs_extras;
+    runs += ball.runs_bat + extras;
+  }
+  return runs;
+}
+
+/**
+ * Pure scoreboard computation from an ordered list of balls, scoped to the current cycle and innings.
  *
  * Cricket scoring rules applied:
  * - A wide or no-ball adds at least 1 extra plus any runs scored off it, and is NOT a legal ball.
@@ -30,7 +74,9 @@ function isRunOut(wicketKind: string | null): boolean {
 export function computeScoreboard(balls: readonly Ball[]): Scoreboard {
   if (balls.length === 0) {
     return {
+      cycle: 1,
       innings: 1,
+      target: null,
       runs: 0,
       wickets: 0,
       legalBalls: 0,
@@ -42,8 +88,21 @@ export function computeScoreboard(balls: readonly Ball[]): Scoreboard {
     };
   }
 
-  const activeInnings = balls[balls.length - 1].innings;
-  const inningsBalls = balls.filter((b) => b.innings === activeInnings);
+  const resolved = withResolvedCycles(balls);
+  const latest = resolved[resolved.length - 1];
+  const activeCycle = latest.cycle;
+  const activeInnings = latest.ball.innings;
+  const inningsBalls = resolved
+    .filter((item) => item.cycle === activeCycle && item.ball.innings === activeInnings)
+    .map((item) => item.ball);
+
+  let target: number | null = null;
+  if (activeInnings === 2) {
+    const innings1Balls = resolved
+      .filter((item) => item.cycle === activeCycle && item.ball.innings === 1)
+      .map((item) => item.ball);
+    target = computeRunsForBalls(innings1Balls);
+  }
 
   let totalRuns = 0;
   let totalWickets = 0;
@@ -136,7 +195,9 @@ export function computeScoreboard(balls: readonly Ball[]): Scoreboard {
   const currentOver = inningsBalls.filter((b) => b.over_num === lastOverNum);
 
   return {
+    cycle: activeCycle,
     innings: activeInnings,
+    target,
     runs: totalRuns,
     wickets: totalWickets,
     legalBalls,

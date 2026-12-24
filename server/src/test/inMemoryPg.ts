@@ -129,6 +129,7 @@ export function createInMemoryPool(): Pool {
       const [
         match_id,
         seq,
+        cycle,
         innings,
         over_num,
         ball_in_over,
@@ -144,6 +145,7 @@ export function createInMemoryPool(): Pool {
         commentary,
       ] = params as [
         string,
+        number,
         number,
         1 | 2,
         number,
@@ -168,6 +170,7 @@ export function createInMemoryPool(): Pool {
         id: nextBallId++,
         match_id,
         seq,
+        cycle: cycle ?? 1,
         innings,
         over_num,
         ball_in_over,

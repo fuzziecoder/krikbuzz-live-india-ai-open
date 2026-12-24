@@ -187,4 +187,26 @@ describe('computeScoreboard', () => {
       economy: 24,
     });
   });
+
+  it('scopes computeScoreboard to the current cycle and innings and sets target in innings 2', () => {
+    const balls: Ball[] = [
+      // Cycle 1, Innings 1: Rohit scores 6
+      makeBall({ seq: 1, cycle: 1, innings: 1, batter: 'Rohit', runs_bat: 6 }),
+      // Cycle 1, Innings 2: Head scores 4
+      makeBall({ seq: 2, cycle: 1, innings: 2, batter: 'Head', bowler: 'Bumrah', runs_bat: 4 }),
+      // Cycle 2, Innings 1: Rohit scores 10 (6 + 4)
+      makeBall({ seq: 3, cycle: 2, innings: 1, batter: 'Rohit', runs_bat: 6 }),
+      makeBall({ seq: 4, cycle: 2, innings: 1, batter: 'Rohit', runs_bat: 4 }),
+      // Cycle 2, Innings 2: Head scores 2 -> target must be cycle 2 innings 1 total (10), NOT cycle 1 + cycle 2
+      makeBall({ seq: 5, cycle: 2, innings: 2, batter: 'Head', bowler: 'Bumrah', runs_bat: 2 }),
+    ];
+
+    const board = computeScoreboard(balls);
+    expect(board.cycle).toBe(2);
+    expect(board.innings).toBe(2);
+    expect(board.runs).toBe(2);
+    expect(board.target).toBe(10);
+    expect(board.batters).toHaveLength(2); // Head & Gill (non_striker default)
+    expect(board.batters.find((b) => b.name === 'Rohit')).toBeUndefined();
+  });
 });
