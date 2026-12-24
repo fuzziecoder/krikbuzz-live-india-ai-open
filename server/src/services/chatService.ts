@@ -17,13 +17,18 @@ export function createChatService(
   pool: Pool,
   llmClient: LlmClient,
   broadcaster?: ChatBroadcaster,
+  moderationModel = 'llama-3.1-8b-instant',
 ) {
   async function moderateWithLlm(text: string): Promise<{ abusive: boolean; reason?: string }> {
     const prompt =
       `Classify whether the following live cricket fan chat message is abusive, hateful, or harassing. ` +
       `Return ONLY strict JSON: {"abusive":boolean,"reason":string}.\nMessage: ${JSON.stringify(text)}`;
     try {
-      const raw = await llmClient.generateText(prompt, { timeoutMs: MODERATION_TIMEOUT_MS });
+      const raw = await llmClient.generateText(prompt, {
+        timeoutMs: MODERATION_TIMEOUT_MS,
+        model: moderationModel,
+        responseFormatJson: true,
+      });
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
         throw new Error('No JSON in LLM moderation response');

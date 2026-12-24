@@ -13,20 +13,44 @@ export interface CommentaryBroadcaster {
   broadcast(matchId: string, message: WsServerMessage): Promise<void>;
 }
 
+export interface CommentaryQueueOptions {
+  model?: string;
+  hasConnectedClients?: (matchId: string) => boolean;
+}
+
 const JOB_TIMEOUT_MS = 3000;
 const MAX_CONCURRENCY = 2;
+
+export function isNotableBall(ball: Ball): boolean {
+  return (
+    ball.runs_bat === 4 ||
+    ball.runs_bat === 6 ||
+    ball.is_wicket ||
+    ball.extra_type !== null ||
+    ball.runs_extras > 0
+  );
+}
 
 export class CommentaryQueue {
   private readonly pool: Pool;
   private readonly llmClient: LlmClient;
   private readonly broadcaster?: CommentaryBroadcaster;
+  private readonly model: string;
+  private readonly hasConnectedClients: (matchId: string) => boolean;
   private readonly queue: Ball[] = [];
   private activeCount = 0;
 
-  constructor(pool: Pool, llmClient: LlmClient, broadcaster?: CommentaryBroadcaster) {
+  constructor(
+    pool: Pool,
+    llmClient: LlmClient,
+    broadcaster?: CommentaryBroadcaster,
+    options: CommentaryQueueOptions = {},
+  ) {
     this.pool = pool;
     this.llmClient = llmClient;
     this.broadcaster = broadcaster;
+    this.model = options.model ?? 'llama-3.1-8b-instant';
+    this.hasConnectedClients = options.hasConnectedClients ?? (() => true);
   }
 
   public enqueue(ball: Ball): void {
@@ -52,41 +76,48 @@ export class CommentaryQueue {
   public async processBall(ball: Ball): Promise<string> {
     const balls = await getBallsSince(this.pool, ball.match_id, 0);
     const board = computeScoreboard(balls);
-    const facts = {
-      ball: {
-        seq: ball.seq,
-        innings: ball.innings,
-        over_num: ball.over_num,
-        ball_in_over: ball.ball_in_over,
-        batter: ball.batter,
-        bowler: ball.bowler,
-        runs_bat: ball.runs_bat,
-        runs_extras: ball.runs_extras,
-        extra_type: ball.extra_type,
-        is_wicket: ball.is_wicket,
-        wicket_kind: ball.wicket_kind,
-      },
-      score: {
-        runs: board.runs,
-        wickets: board.wickets,
-        overs: board.overs,
-      },
-    };
-
-    const prompt =
-      `Write one sentence. Use only the facts given. Do not add names, numbers or events that are not in the data.\n` +
-      `Facts: ${JSON.stringify(facts)}`;
-
     let text = buildDeterministicCommentary(ball, board);
-    try {
-      const candidate = await this.llmClient.generateText(prompt, { timeoutMs: JOB_TIMEOUT_MS });
-      if (validateCommentaryOutput(candidate, facts)) {
-        text = candidate.trim();
-      } else {
-        logger.warn({ seq: ball.seq }, 'Rejected ungrounded LLM commentary; using template');
+
+    const shouldCallLlm = isNotableBall(ball) && this.hasConnectedClients(ball.match_id);
+    if (shouldCallLlm) {
+      const facts = {
+        ball: {
+          seq: ball.seq,
+          innings: ball.innings,
+          over_num: ball.over_num,
+          ball_in_over: ball.ball_in_over,
+          batter: ball.batter,
+          bowler: ball.bowler,
+          runs_bat: ball.runs_bat,
+          runs_extras: ball.runs_extras,
+          extra_type: ball.extra_type,
+          is_wicket: ball.is_wicket,
+          wicket_kind: ball.wicket_kind,
+        },
+        score: {
+          runs: board.runs,
+          wickets: board.wickets,
+          overs: board.overs,
+        },
+      };
+
+      const prompt =
+        `Write one sentence. Use only the facts given. Do not add names, numbers or events that are not in the data.\n` +
+        `Facts: ${JSON.stringify(facts)}`;
+
+      try {
+        const candidate = await this.llmClient.generateText(prompt, {
+          timeoutMs: JOB_TIMEOUT_MS,
+          model: this.model,
+        });
+        if (validateCommentaryOutput(candidate, facts)) {
+          text = candidate.trim();
+        } else {
+          logger.warn({ seq: ball.seq }, 'Rejected ungrounded LLM commentary; using template');
+        }
+      } catch {
+        // Deterministic template already set
       }
-    } catch {
-      // Deterministic template already set
     }
 
     await updateBallCommentary(this.pool, ball.match_id, ball.seq, text);

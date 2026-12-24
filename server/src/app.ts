@@ -43,13 +43,20 @@ export function createApp(deps: AppDeps = {}) {
   const jwtSecret = deps.jwtSecret ?? config.JWT_SECRET;
   const ballIntervalMs = deps.ballIntervalMs ?? config.BALL_INTERVAL_MS;
   const simulators = deps.simulators ?? new Map<string, BallSimulator>();
-  const llmClient = deps.llmClient ?? createLlmClient(config.LLM_API_KEY);
+  const llmClient =
+    deps.llmClient ??
+    createLlmClient(config.LLM_API_KEY, config.LLM_PROVIDER, config.LLM_MODEL_COMMENTARY);
 
   const authService = createAuthService(dbPool, jwtSecret);
   const matchesService = createMatchesService(dbPool);
   const predictionsService = createPredictionsService(dbPool, deps.broadcaster);
-  const chatService = createChatService(dbPool, llmClient, deps.broadcaster);
-  const askService = createAskService(dbPool, llmClient);
+  const chatService = createChatService(
+    dbPool,
+    llmClient,
+    deps.broadcaster,
+    config.LLM_MODEL_MODERATION,
+  );
+  const askService = createAskService(dbPool, llmClient, config.LLM_MODEL_ASK);
   const requireAuth = createRequireAuth(authService);
 
   const ensureSimulatorRunning = async (matchId: string) => {

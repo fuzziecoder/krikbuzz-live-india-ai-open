@@ -15,13 +15,20 @@ import type { LlmClient } from './llmClient';
 
 const ASK_TIMEOUT_MS = 3000;
 
-export function createAskService(pool: Pool, llmClient: LlmClient) {
+export function createAskService(
+  pool: Pool,
+  llmClient: LlmClient,
+  askModel = 'llama-3.3-70b-versatile',
+) {
   async function llmFallbackIntent(question: string): Promise<AskIntent> {
     const prompt =
       `Classify the cricket question into ONE intent from: ${ALLOWED_INTENT_TYPES.join(', ')}. ` +
       `Return JSON {"type":"<intent>","name":"<optional player name>"}. Question: ${JSON.stringify(question)}`;
     try {
-      const raw = await llmClient.generateText(prompt, { timeoutMs: ASK_TIMEOUT_MS });
+      const raw = await llmClient.generateText(prompt, {
+        timeoutMs: ASK_TIMEOUT_MS,
+        model: askModel,
+      });
       const match = raw.match(/\{[\s\S]*\}/);
       if (!match) return { type: 'unsupported' };
       const parsed = JSON.parse(match[0]) as { type?: string; name?: string };
@@ -62,7 +69,10 @@ export function createAskService(pool: Pool, llmClient: LlmClient) {
         `Do not add any numbers or names not in the facts.\nFacts: ${JSON.stringify(computed.facts)}\nQuestion: ${JSON.stringify(question)}`;
 
       try {
-        const candidate = await llmClient.generateText(prompt, { timeoutMs: ASK_TIMEOUT_MS });
+        const candidate = await llmClient.generateText(prompt, {
+          timeoutMs: ASK_TIMEOUT_MS,
+          model: askModel,
+        });
         const trimmed = candidate.trim();
         if (trimmed && verifyGroundedNumbers(trimmed, computed.facts)) {
           return { answer: trimmed };

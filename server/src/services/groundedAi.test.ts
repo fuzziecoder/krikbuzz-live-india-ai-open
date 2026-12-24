@@ -47,6 +47,65 @@ describe('grounded AI commentary and ask-the-match', () => {
     expect(events).toEqual([{ type: 'commentary', seq: 1, text }]);
   });
 
+  it('commentary queue skips LLM for non-notable balls or when no WS clients are connected', async () => {
+    const pool = createInMemoryPool();
+    let llmCalls = 0;
+    const countingLlm: LlmClient = {
+      generateText: async () => {
+        llmCalls += 1;
+        return 'Generated commentary';
+      },
+    };
+
+    const dotBall = await insertBall(pool, 'demo', {
+      innings: 1,
+      over_num: 0,
+      ball_in_over: 1,
+      batter: 'Rohit Sharma',
+      non_striker: 'Shubman Gill',
+      bowler: 'Mitchell Starc',
+      runs_bat: 0,
+      runs_extras: 0,
+      extra_type: null,
+      is_wicket: false,
+      wicket_kind: null,
+      dismissed_batter: null,
+      commentary: null,
+    });
+
+    const sixBall = await insertBall(pool, 'demo', {
+      innings: 1,
+      over_num: 0,
+      ball_in_over: 2,
+      batter: 'Rohit Sharma',
+      non_striker: 'Shubman Gill',
+      bowler: 'Mitchell Starc',
+      runs_bat: 6,
+      runs_extras: 0,
+      extra_type: null,
+      is_wicket: false,
+      wicket_kind: null,
+      dismissed_batter: null,
+      commentary: null,
+    });
+
+    let connected = false;
+    const queue = new CommentaryQueue(pool, countingLlm, undefined, {
+      hasConnectedClients: () => connected,
+    });
+
+    await queue.processBall(dotBall);
+    await queue.processBall(sixBall); // 0 connected clients -> skips LLM
+    expect(llmCalls).toBe(0);
+
+    connected = true;
+    await queue.processBall(dotBall); // dot ball -> skips LLM even when connected
+    expect(llmCalls).toBe(0);
+
+    await queue.processBall(sixBall); // six + connected -> calls LLM
+    expect(llmCalls).toBe(1);
+  });
+
   it('POST /api/matches/:id/ask grounds answers in match data, rejects hallucinations, and refuses unsupported questions', async () => {
     const pool = createInMemoryPool();
 

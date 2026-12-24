@@ -74,9 +74,13 @@ Copy `.env.example` and fill in the values. Never commit `.env`.
 | `JWT_SECRET` | yes | Secret used to sign tokens (long random string) |
 | `ADMIN_EMAIL` | yes | Email of the seeded admin user |
 | `ADMIN_PASSWORD` | yes | Password of the seeded admin user |
-| `LLM_API_KEY` | yes | API key for the LLM provider |
+| `LLM_PROVIDER` | no | LLM provider: `groq`, `gemini`, or `none` (default `none`) |
+| `LLM_API_KEY` | no | API key for the LLM provider (falls back to deterministic templates if missing/placeholder) |
+| `LLM_MODEL_COMMENTARY` | no | Model for live commentary (default `llama-3.1-8b-instant`) |
+| `LLM_MODEL_MODERATION` | no | Model for fan chat moderation (default `llama-3.1-8b-instant`) |
+| `LLM_MODEL_ASK` | no | Model for Ask the match (default `llama-3.3-70b-versatile`) |
 | `REDIS_URL` | no | Enables Redis pub/sub for multi-instance fan-out |
-| `BALL_INTERVAL_MS` | no | Milliseconds between simulated balls (default 3000) |
+| `BALL_INTERVAL_MS` | no | Milliseconds between simulated balls (default 2500) |
 
 ## Test logins
 
@@ -142,3 +146,4 @@ Record every use of an AI tool honestly. Add a row per session.
 | Date | Tool | Used for | What I reviewed or changed |
 |---|---|---|---|
 | 21 Dec | <Cursor / Claude Code / Copilot> | Repo scaffold, config, migrations, Dockerfile | <e.g. fixed workspace setup for Windows, checked migrations run twice> |
+| 24 Dec | Antigravity | Groq `GroqLlmClient` (`llama-3.1-8b-instant` / `llama-3.3-70b-versatile`), `LLM_PROVIDER` routing, commentary gating & fallback tests | Reviewed fetch timeout/429 handling, number-grounding guardrails, and `.gitignore` coverage |

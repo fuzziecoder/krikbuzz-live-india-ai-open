@@ -18,9 +18,16 @@ async function start() {
 
   const pubsub = createPubSub(config.REDIS_URL);
   const wsHub = new WsHub(pool, pubsub);
-  const llmClient = createLlmClient(config.LLM_API_KEY);
+  const llmClient = createLlmClient(
+    config.LLM_API_KEY,
+    config.LLM_PROVIDER,
+    config.LLM_MODEL_COMMENTARY,
+  );
   const predictionsService = createPredictionsService(pool, wsHub);
-  const commentaryQueue = new CommentaryQueue(pool, llmClient, wsHub);
+  const commentaryQueue = new CommentaryQueue(pool, llmClient, wsHub, {
+    model: config.LLM_MODEL_COMMENTARY,
+    hasConnectedClients: (matchId) => wsHub.getClientCount(matchId) > 0,
+  });
   const simulators = new Map<string, BallSimulator>();
 
   const onBall = async (ball: Parameters<WsHub['broadcastBall']>[0]) => {

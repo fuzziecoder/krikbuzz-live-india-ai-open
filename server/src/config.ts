@@ -25,7 +25,11 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(1),
   ADMIN_EMAIL: z.string().email(),
   ADMIN_PASSWORD: z.string().min(1),
-  LLM_API_KEY: z.string().min(1),
+  LLM_PROVIDER: z.enum(['groq', 'gemini', 'none']).default('none'),
+  LLM_API_KEY: z.string().optional().default(''),
+  LLM_MODEL_COMMENTARY: z.string().trim().min(1).default('llama-3.1-8b-instant'),
+  LLM_MODEL_MODERATION: z.string().trim().min(1).default('llama-3.1-8b-instant'),
+  LLM_MODEL_ASK: z.string().trim().min(1).default('llama-3.3-70b-versatile'),
   REDIS_URL: z
     .string()
     .optional()
