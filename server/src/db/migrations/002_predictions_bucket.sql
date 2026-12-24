@@ -1,0 +1,4 @@
+ALTER TABLE predictions
+  ALTER COLUMN predicted_runs SET DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS bucket TEXT CHECK (bucket IN ('0-5', '6-10', '11+')),
+  ADD COLUMN IF NOT EXISTS scored_at TIMESTAMPTZ;

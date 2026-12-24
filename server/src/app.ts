@@ -14,9 +14,11 @@ import { findMatchById } from './repositories/matchesRepository';
 import { createAuthRouter } from './routes/auth';
 import { healthRouter } from './routes/health';
 import { createMatchesRouter } from './routes/matches';
+import { createPredictionsRouter } from './routes/predictions';
 import { createAuthService } from './services/authService';
 import { BallSimulator } from './services/ballSimulator';
 import { createMatchesService } from './services/matchesService';
+import { createPredictionsService } from './services/predictionsService';
 import type { Ball } from './shared/types';
 
 export interface AppDeps {
@@ -36,6 +38,7 @@ export function createApp(deps: AppDeps = {}) {
 
   const authService = createAuthService(dbPool, jwtSecret);
   const matchesService = createMatchesService(dbPool);
+  const predictionsService = createPredictionsService(dbPool);
   const requireAuth = createRequireAuth(authService);
 
   const ensureSimulatorRunning = async (matchId: string) => {
@@ -74,6 +77,7 @@ export function createApp(deps: AppDeps = {}) {
       onSimulate: ensureSimulatorRunning,
     }),
   );
+  app.use('/api', createPredictionsRouter(predictionsService, requireAuth));
 
   // Admin health check helper route
   app.get('/api/admin/ping', requireAuth, requireRole('admin'), (_req, res) => {

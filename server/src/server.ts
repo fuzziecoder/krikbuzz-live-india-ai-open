@@ -7,6 +7,7 @@ import { seedDatabase } from './db/seed';
 import { logger } from './logger';
 import { createPubSub } from './pubsub/pubsub';
 import { BallSimulator } from './services/ballSimulator';
+import { createPredictionsService } from './services/predictionsService';
 import { WsHub } from './ws/wsHub';
 
 async function start() {
@@ -15,10 +16,15 @@ async function start() {
 
   const pubsub = createPubSub(config.REDIS_URL);
   const wsHub = new WsHub(pool, pubsub);
+  const predictionsService = createPredictionsService(pool, wsHub);
   const simulators = new Map<string, BallSimulator>();
 
   const onBall = async (ball: Parameters<WsHub['broadcastBall']>[0]) => {
     await wsHub.broadcastBall(ball);
+    // Run prediction settlement strictly AFTER the ball broadcast.
+    void predictionsService.processBallForScoring(ball).catch((err) => {
+      logger.error({ err, matchId: ball.match_id, seq: ball.seq }, 'Prediction scoring failed');
+    });
   };
 
   const app = createApp({ pool, simulators, onBall });

@@ -1,5 +1,5 @@
 import type { Pool, PoolClient, QueryResult } from 'pg';
-import type { AuthUser, Ball, Match, UserRole } from '../shared/types';
+import type { AuthUser, Ball, Match, Prediction, PredictionBucket, UserRole } from '../shared/types';
 
 interface CounterRow {
   match_id: string;
@@ -21,9 +21,11 @@ export function createInMemoryPool(): Pool {
   const counters = new Map<string, CounterRow>();
   const balls: Ball[] = [];
   const users: UserRecord[] = [];
+  const predictions: Array<Prediction & { is_settled: boolean }> = [];
   const advisoryLocks = new Set<string>();
   let nextBallId = 1;
   let nextUserId = 1;
+  let nextPredictionId = 1;
 
   // Per-match async mutex queue to model FOR UPDATE row locks.
   const matchLocks = new Map<string, Promise<void>>();
@@ -230,6 +232,84 @@ export function createInMemoryPool(): Pool {
       const key = String(params[0]);
       advisoryLocks.delete(key);
       return { rows: [{ pg_advisory_unlock: true }], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (/^INSERT INTO predictions /i.test(normalized)) {
+      const [user_id, match_id, innings, over_num, bucket] = params as [
+        number,
+        string,
+        1 | 2,
+        number,
+        PredictionBucket,
+      ];
+      if (
+        predictions.some(
+          (p) =>
+            p.user_id === user_id &&
+            p.match_id === match_id &&
+            p.innings === innings &&
+            p.over_num === over_num,
+        )
+      ) {
+        const err = new Error('duplicate key value violates unique constraint') as Error & {
+          code?: string;
+        };
+        err.code = '23505';
+        throw err;
+      }
+      const pred: Prediction & { is_settled: boolean } = {
+        id: nextPredictionId++,
+        user_id,
+        match_id,
+        innings,
+        over_num,
+        bucket,
+        points_awarded: 0,
+        is_settled: false,
+        scored_at: null,
+        created_at: new Date().toISOString(),
+      };
+      predictions.push(pred);
+      return { rows: [pred], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (/^SELECT id, bucket FROM predictions WHERE match_id = \$1 AND innings = \$2 AND over_num = \$3 AND scored_at IS NULL FOR UPDATE$/i.test(normalized)) {
+      const [matchId, innings, overNum] = params as [string, number, number];
+      const rows = predictions
+        .filter((p) => p.match_id === matchId && p.innings === innings && p.over_num === overNum && p.scored_at === null)
+        .map((p) => ({ id: p.id, bucket: p.bucket }));
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^UPDATE predictions SET points_awarded = \$1, is_settled = TRUE, scored_at = NOW\(\) WHERE id = \$2$/i.test(normalized)) {
+      const [points, id] = params as [number, number];
+      const target = predictions.find((p) => p.id === id);
+      if (target) {
+        target.points_awarded = points;
+        target.is_settled = true;
+        target.scored_at = new Date().toISOString();
+      }
+      return { rows: [], rowCount: target ? 1 : 0 } as unknown as QueryResult;
+    }
+
+    if (/^SELECT p\.user_id, u\.name, COALESCE\(SUM\(p\.points_awarded\), 0\) AS points FROM predictions p JOIN users u/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const totals = new Map<number, { user_id: number; name: string; points: number }>();
+      for (const p of predictions) {
+        if (p.match_id !== matchId) continue;
+        const user = users.find((u) => u.id === p.user_id);
+        const existing = totals.get(p.user_id) ?? {
+          user_id: p.user_id,
+          name: user?.name ?? `User ${p.user_id}`,
+          points: 0,
+        };
+        existing.points += p.points_awarded;
+        totals.set(p.user_id, existing);
+      }
+      const rows = Array.from(totals.values()).sort(
+        (a, b) => b.points - a.points || a.user_id - b.user_id,
+      );
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
     throw new Error(`Unsupported query in inMemoryPg: ${normalized}`);

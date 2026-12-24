@@ -4,6 +4,27 @@ export type WicketKind = 'bowled' | 'caught' | 'lbw' | 'runout' | 'stumped' | 'h
 
 export type UserRole = 'fan' | 'admin';
 
+export type PredictionBucket = '0-5' | '6-10' | '11+';
+
+export interface Prediction {
+  id: number;
+  user_id: number;
+  match_id: string;
+  innings: 1 | 2;
+  over_num: number;
+  bucket: PredictionBucket;
+  points_awarded: number;
+  scored_at: string | null;
+  created_at?: string;
+}
+
+export interface LeaderboardEntry {
+  userId: number;
+  name: string;
+  points: number;
+  rank: number;
+}
+
 export interface AuthUser {
   id: number;
   email: string;
