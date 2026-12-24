@@ -199,6 +199,37 @@ export function createInMemoryPool(): Pool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
+    if (/^SELECT cycle, innings FROM balls WHERE match_id = \$1 ORDER BY seq DESC LIMIT 1$/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const matchBalls = balls
+        .filter((b) => b.match_id === matchId)
+        .sort((a, b) => b.seq - a.seq);
+      const rows =
+        matchBalls.length > 0
+          ? [{ cycle: matchBalls[0].cycle ?? 1, innings: matchBalls[0].innings }]
+          : [];
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^SELECT .+ FROM balls WHERE match_id = \$1 AND cycle = \$2 AND innings = \$3 ORDER BY seq ASC$/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const cycle = Number(params[1]);
+      const innings = Number(params[2]);
+      const rows = balls
+        .filter((b) => b.match_id === matchId && (b.cycle ?? 1) === cycle && b.innings === innings)
+        .sort((a, b) => a.seq - b.seq);
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^SELECT .+ FROM balls WHERE match_id = \$1 AND cycle = \$2 AND innings = 1 ORDER BY seq ASC$/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const cycle = Number(params[1]);
+      const rows = balls
+        .filter((b) => b.match_id === matchId && (b.cycle ?? 1) === cycle && b.innings === 1)
+        .sort((a, b) => a.seq - b.seq);
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
     if (/^SELECT .+ FROM users WHERE email = \$1$/i.test(normalized)) {
       const email = String(params[0]);
       const found = users.find((u) => u.email === email);

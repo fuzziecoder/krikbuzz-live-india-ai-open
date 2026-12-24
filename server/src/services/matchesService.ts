@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { computeScoreboard } from '../domain/scoreboard';
 import { AppError } from '../errors';
-import { getBallsSince } from '../repositories/ballsRepository';
+import { getBallsSince, getCurrentInningsBalls } from '../repositories/ballsRepository';
 import { findMatchById, listMatches } from '../repositories/matchesRepository';
 
 export function createMatchesService(pool: Pool) {
@@ -23,8 +23,8 @@ export function createMatchesService(pool: Pool) {
       if (!match) {
         throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${matchId}' not found`);
       }
-      const balls = await getBallsSince(pool, matchId, 0);
-      return computeScoreboard(balls);
+      const { balls, innings1Balls } = await getCurrentInningsBalls(pool, matchId);
+      return computeScoreboard([...innings1Balls, ...balls]);
     },
   };
 }

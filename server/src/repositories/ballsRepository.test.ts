@@ -99,4 +99,19 @@ describe('ballsRepository & matches endpoints', () => {
     expect(badQuery.status).toBe(400);
     expect(badQuery.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('GET /api/matches/:id/scoreboard returns only the highest seq cycle and innings', async () => {
+    const pool = createInMemoryPool();
+    const app = createApp({ pool });
+
+    await insertBall(pool, 'demo', makeBallInput({ cycle: 1, innings: 1, runs_bat: 6 }));
+    await insertBall(pool, 'demo', makeBallInput({ cycle: 2, innings: 1, runs_bat: 4 }));
+    await insertBall(pool, 'demo', makeBallInput({ cycle: 3, innings: 1, batter: 'Kohli', runs_bat: 2 }));
+
+    const res = await request(app).get('/api/matches/demo/scoreboard');
+    expect(res.status).toBe(200);
+    expect(res.body.scoreboard.cycle).toBe(3);
+    expect(res.body.scoreboard.innings).toBe(1);
+    expect(res.body.scoreboard.runs).toBe(2);
+  });
 });

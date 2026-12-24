@@ -23,10 +23,11 @@ function isRunOut(wicketKind: string | null): boolean {
  * or infers a new cycle whenever innings 1 restarts after innings 2.
  */
 function withResolvedCycles(balls: readonly Ball[]): Array<{ ball: Ball; cycle: number }> {
+  const ordered = [...balls].sort((a, b) => a.seq - b.seq);
   let inferredCycle = 1;
   let prevInnings: number | null = null;
 
-  return balls.map((ball) => {
+  return ordered.map((ball) => {
     if (prevInnings === 2 && ball.innings === 1) {
       inferredCycle += 1;
     }

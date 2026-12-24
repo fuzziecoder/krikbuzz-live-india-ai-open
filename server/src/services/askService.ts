@@ -9,7 +9,7 @@ import {
 } from '../domain/groundedAi';
 import { computeScoreboard } from '../domain/scoreboard';
 import { AppError } from '../errors';
-import { getBallsSince } from '../repositories/ballsRepository';
+import { getCurrentInningsBalls } from '../repositories/ballsRepository';
 import { findMatchById } from '../repositories/matchesRepository';
 import type { LlmClient } from './llmClient';
 
@@ -51,7 +51,7 @@ export function createAskService(
         throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${matchId}' not found`);
       }
 
-      const balls = await getBallsSince(pool, matchId, 0);
+      const { balls } = await getCurrentInningsBalls(pool, matchId);
       const board = computeScoreboard(balls);
 
       let intent = routeQuestionIntent(question, board);

@@ -88,6 +88,42 @@ export async function getBallsSince(
   return res.rows;
 }
 
+export async function getCurrentInningsBalls(
+  db: Queryable,
+  matchId: string,
+): Promise<{ cycle: number; innings: 1 | 2; balls: Ball[]; innings1Balls: Ball[] }> {
+  const latestRes = await db.query<{ cycle: number; innings: 1 | 2 }>(
+    `SELECT cycle, innings FROM balls WHERE match_id = $1 ORDER BY seq DESC LIMIT 1`,
+    [matchId],
+  );
+  if (latestRes.rowCount === 0) {
+    return { cycle: 1, innings: 1, balls: [], innings1Balls: [] };
+  }
+
+  const { cycle, innings } = latestRes.rows[0];
+  const currentRes = await db.query<Ball>(
+    `SELECT ${BALL_COLUMNS}
+     FROM balls
+     WHERE match_id = $1 AND cycle = $2 AND innings = $3
+     ORDER BY seq ASC`,
+    [matchId, cycle, innings],
+  );
+
+  let innings1Balls: Ball[] = [];
+  if (innings === 2) {
+    const inn1Res = await db.query<Ball>(
+      `SELECT ${BALL_COLUMNS}
+       FROM balls
+       WHERE match_id = $1 AND cycle = $2 AND innings = 1
+       ORDER BY seq ASC`,
+      [matchId, cycle],
+    );
+    innings1Balls = inn1Res.rows;
+  }
+
+  return { cycle, innings, balls: currentRes.rows, innings1Balls };
+}
+
 export async function updateBallCommentary(
   db: Queryable,
   matchId: string,

@@ -5,7 +5,7 @@ import {
 } from '../domain/groundedAi';
 import { computeScoreboard } from '../domain/scoreboard';
 import { logger } from '../logger';
-import { getBallsSince, updateBallCommentary } from '../repositories/ballsRepository';
+import { getCurrentInningsBalls, updateBallCommentary } from '../repositories/ballsRepository';
 import type { Ball, WsServerMessage } from '../shared/types';
 import type { LlmClient } from './llmClient';
 
@@ -74,7 +74,7 @@ export class CommentaryQueue {
   }
 
   public async processBall(ball: Ball): Promise<string> {
-    const balls = await getBallsSince(this.pool, ball.match_id, 0);
+    const { balls } = await getCurrentInningsBalls(this.pool, ball.match_id);
     const board = computeScoreboard(balls);
     let text = buildDeterministicCommentary(ball, board);
 

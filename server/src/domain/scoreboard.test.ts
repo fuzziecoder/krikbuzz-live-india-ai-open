@@ -209,4 +209,20 @@ describe('computeScoreboard', () => {
     expect(board.batters).toHaveLength(2); // Head & Gill (non_striker default)
     expect(board.batters.find((b) => b.name === 'Rohit')).toBeUndefined();
   });
+
+  it('selects the highest seq cycle and innings even when input balls are out of array order', () => {
+    const outOfOrder: Ball[] = [
+      makeBall({ seq: 30, cycle: 3, innings: 1, batter: 'Kohli', runs_bat: 4 }),
+      makeBall({ seq: 10, cycle: 1, innings: 1, batter: 'Rohit', runs_bat: 6 }),
+      makeBall({ seq: 20, cycle: 2, innings: 2, batter: 'Head', bowler: 'Bumrah', runs_bat: 2 }),
+      makeBall({ seq: 31, cycle: 3, innings: 1, batter: 'Kohli', runs_bat: 1 }),
+    ];
+
+    const board = computeScoreboard(outOfOrder);
+    expect(board.cycle).toBe(3);
+    expect(board.innings).toBe(1);
+    expect(board.runs).toBe(5);
+    expect(board.batters.find((b) => b.name === 'Kohli')?.runs).toBe(5);
+    expect(board.batters.find((b) => b.name === 'Rohit')).toBeUndefined();
+  });
 });
