@@ -124,6 +124,14 @@ export async function getCurrentInningsBalls(
   return { cycle, innings, balls: currentRes.rows, innings1Balls };
 }
 
+export async function getMaxCycle(db: Queryable, matchId: string): Promise<number> {
+  const res = await db.query<{ max_cycle: number }>(
+    `SELECT COALESCE(MAX(cycle), 0)::int AS max_cycle FROM balls WHERE match_id = $1`,
+    [matchId],
+  );
+  return Number(res.rows[0]?.max_cycle ?? 0);
+}
+
 export async function updateBallCommentary(
   db: Queryable,
   matchId: string,

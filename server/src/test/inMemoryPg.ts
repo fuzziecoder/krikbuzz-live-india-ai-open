@@ -230,6 +230,13 @@ export function createInMemoryPool(): Pool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
+    if (/^SELECT COALESCE\(MAX\(cycle\), 0\)::int AS max_cycle FROM balls WHERE match_id = \$1$/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const matchBalls = balls.filter((b) => b.match_id === matchId);
+      const maxCycle = matchBalls.reduce((max, b) => Math.max(max, b.cycle ?? 1), 0);
+      return { rows: [{ max_cycle: maxCycle }], rowCount: 1 } as unknown as QueryResult;
+    }
+
     if (/^SELECT .+ FROM users WHERE email = \$1$/i.test(normalized)) {
       const email = String(params[0]);
       const found = users.find((u) => u.email === email);

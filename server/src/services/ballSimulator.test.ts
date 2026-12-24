@@ -402,4 +402,60 @@ describe('BallSimulator & simulator domain', () => {
     expect(nextInningsBall?.over_num).toBe(0);
     expect(nextInningsBall?.ball_in_over).toBe(1);
   });
+
+  it('never collides with higher cycles in DB when resuming from a completed lower cycle', async () => {
+    const pool = createInMemoryPool();
+    const { insertBall } = await import('../repositories/ballsRepository');
+
+    // Existing cycle 18 in DB
+    await insertBall(pool, 'demo', {
+      cycle: 18,
+      innings: 1,
+      over_num: 0,
+      ball_in_over: 1,
+      batter: 'Rohit Sharma',
+      non_striker: 'Shubman Gill',
+      bowler: 'Mitchell Starc',
+      runs_bat: 1,
+      runs_extras: 0,
+      extra_type: null,
+      is_wicket: false,
+      wicket_kind: null,
+      dismissed_batter: null,
+      commentary: null,
+    });
+
+    // Latest seqs erroneously tagged cycle 4, innings 2 with 120 legal balls
+    for (let i = 0; i < 120; i++) {
+      await insertBall(pool, 'demo', {
+        cycle: 4,
+        innings: 2,
+        over_num: Math.floor(i / 6),
+        ball_in_over: (i % 6) + 1,
+        batter: 'Travis Head',
+        non_striker: 'Mitchell Marsh',
+        bowler: 'Jasprit Bumrah',
+        runs_bat: 0,
+        runs_extras: 0,
+        extra_type: null,
+        is_wicket: false,
+        wicket_kind: null,
+        dismissed_batter: null,
+        commentary: null,
+      });
+    }
+
+    const sim = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: () => 0.1,
+    });
+
+    const nextBall = await sim.step();
+    expect(nextBall?.cycle).toBe(19);
+    expect(nextBall?.innings).toBe(1);
+    expect(nextBall?.over_num).toBe(0);
+    expect(nextBall?.ball_in_over).toBe(1);
+  });
 });

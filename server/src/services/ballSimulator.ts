@@ -6,7 +6,7 @@ import {
   type SimulatorState,
 } from '../domain/simulator';
 import { logger } from '../logger';
-import { getCurrentInningsBalls, insertBall } from '../repositories/ballsRepository';
+import { getCurrentInningsBalls, getMaxCycle, insertBall } from '../repositories/ballsRepository';
 import { findMatchById } from '../repositories/matchesRepository';
 import type { Ball } from '../shared/types';
 
@@ -117,11 +117,14 @@ export class BallSimulator {
 
   private async initState(oversLimit: number): Promise<void> {
     if (this.state) return;
-    const { balls: existingBalls } = await getCurrentInningsBalls(this.pool, this.matchId);
+    const [{ balls: existingBalls }, maxCycle] = await Promise.all([
+      getCurrentInningsBalls(this.pool, this.matchId),
+      getMaxCycle(this.pool, this.matchId),
+    ]);
     this.state =
       existingBalls.length > 0
-        ? deriveSimulatorState(existingBalls, oversLimit)
-        : createInitialSimulatorState(1, oversLimit);
+        ? deriveSimulatorState(existingBalls, oversLimit, maxCycle)
+        : createInitialSimulatorState(1, oversLimit, 1);
   }
 
   /**

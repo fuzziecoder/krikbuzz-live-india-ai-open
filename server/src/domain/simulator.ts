@@ -112,10 +112,11 @@ function pickNextBatterOnWicket(
 export function deriveSimulatorState(
   balls: readonly Ball[],
   oversLimit = 20,
+  maxCycleInDb = 0,
 ): SimulatorState {
   const currentBalls = selectCurrentInningsBalls(balls);
   if (currentBalls.length === 0) {
-    return createInitialSimulatorState(1, oversLimit, 1);
+    return createInitialSimulatorState(1, oversLimit, Math.max(1, maxCycleInDb + (maxCycleInDb > 0 ? 1 : 0)));
   }
 
   const last = currentBalls[currentBalls.length - 1];
@@ -155,7 +156,7 @@ export function deriveSimulatorState(
 
   if (isInningsComplete(state)) {
     const nextInnings = state.innings === 1 ? 2 : 1;
-    const nextCycle = nextInnings === 1 ? state.cycle + 1 : state.cycle;
+    const nextCycle = nextInnings === 1 ? Math.max(state.cycle, maxCycleInDb) + 1 : state.cycle;
     return createInitialSimulatorState(nextInnings, oversLimit, nextCycle);
   }
 
