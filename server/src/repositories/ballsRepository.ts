@@ -86,3 +86,15 @@ export async function getBallsSince(
   );
   return res.rows;
 }
+
+export async function updateBallCommentary(
+  db: Queryable,
+  matchId: string,
+  seq: number,
+  commentary: string,
+): Promise<void> {
+  await db.query(
+    `UPDATE balls SET commentary = $1 WHERE match_id = $2 AND seq = $3`,
+    [commentary, matchId, seq],
+  );
+}

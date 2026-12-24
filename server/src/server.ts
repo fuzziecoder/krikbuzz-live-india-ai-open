@@ -7,6 +7,8 @@ import { seedDatabase } from './db/seed';
 import { logger } from './logger';
 import { createPubSub } from './pubsub/pubsub';
 import { BallSimulator } from './services/ballSimulator';
+import { CommentaryQueue } from './services/commentaryQueue';
+import { createLlmClient } from './services/llmClient';
 import { createPredictionsService } from './services/predictionsService';
 import { WsHub } from './ws/wsHub';
 
@@ -16,15 +18,18 @@ async function start() {
 
   const pubsub = createPubSub(config.REDIS_URL);
   const wsHub = new WsHub(pool, pubsub);
+  const llmClient = createLlmClient(config.LLM_API_KEY);
   const predictionsService = createPredictionsService(pool, wsHub);
+  const commentaryQueue = new CommentaryQueue(pool, llmClient, wsHub);
   const simulators = new Map<string, BallSimulator>();
 
   const onBall = async (ball: Parameters<WsHub['broadcastBall']>[0]) => {
     await wsHub.broadcastBall(ball);
-    // Run prediction settlement strictly AFTER the ball broadcast.
+    // Run prediction settlement and AI commentary strictly AFTER the ball broadcast.
     void predictionsService.processBallForScoring(ball).catch((err) => {
       logger.error({ err, matchId: ball.match_id, seq: ball.seq }, 'Prediction scoring failed');
     });
+    commentaryQueue.enqueue(ball);
   };
 
   const app = createApp({ pool, simulators, onBall, broadcaster: wsHub });

@@ -11,11 +11,13 @@ import { AppError, errorHandler } from './errors';
 import { logger } from './logger';
 import { createRequireAuth, requireRole } from './middleware/auth';
 import { findMatchById } from './repositories/matchesRepository';
+import { createAskRouter } from './routes/ask';
 import { createAuthRouter } from './routes/auth';
 import { createChatRouter } from './routes/chat';
 import { healthRouter } from './routes/health';
 import { createMatchesRouter } from './routes/matches';
 import { createPredictionsRouter } from './routes/predictions';
+import { createAskService } from './services/askService';
 import { createAuthService } from './services/authService';
 import { BallSimulator } from './services/ballSimulator';
 import { createChatService, type ChatBroadcaster } from './services/chatService';
@@ -47,6 +49,7 @@ export function createApp(deps: AppDeps = {}) {
   const matchesService = createMatchesService(dbPool);
   const predictionsService = createPredictionsService(dbPool, deps.broadcaster);
   const chatService = createChatService(dbPool, llmClient, deps.broadcaster);
+  const askService = createAskService(dbPool, llmClient);
   const requireAuth = createRequireAuth(authService);
 
   const ensureSimulatorRunning = async (matchId: string) => {
@@ -87,6 +90,7 @@ export function createApp(deps: AppDeps = {}) {
   );
   app.use('/api', createPredictionsRouter(predictionsService, requireAuth));
   app.use('/api', createChatRouter(chatService, requireAuth, deps.chatRateLimiter));
+  app.use('/api', createAskRouter(askService));
 
   // Admin health check helper route
   app.get('/api/admin/ping', requireAuth, requireRole('admin'), (_req, res) => {

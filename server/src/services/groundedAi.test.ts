@@ -1,0 +1,96 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../app';
+import { UNSUPPORTED_REFUSAL } from '../domain/groundedAi';
+import { insertBall } from '../repositories/ballsRepository';
+import { createInMemoryPool } from '../test/inMemoryPg';
+import { CommentaryQueue } from './commentaryQueue';
+import type { LlmClient } from './llmClient';
+
+const TEST_SECRET = 'test-jwt-secret';
+
+describe('grounded AI commentary and ask-the-match', () => {
+  it('commentary queue rejects hallucinated numbers, falls back to template, and broadcasts commentary', async () => {
+    const pool = createInMemoryPool();
+    const events: Array<{ type: string; seq?: number; text?: string }> = [];
+
+    const ball = await insertBall(pool, 'demo', {
+      innings: 1,
+      over_num: 0,
+      ball_in_over: 1,
+      batter: 'Rohit Sharma',
+      non_striker: 'Shubman Gill',
+      bowler: 'Mitchell Starc',
+      runs_bat: 6,
+      runs_extras: 0,
+      extra_type: null,
+      is_wicket: false,
+      wicket_kind: null,
+      dismissed_batter: null,
+      commentary: null,
+    });
+
+    // Fake LLM injects hallucinated number "999" -> must be rejected and replaced by deterministic template
+    const hallucinatingLlm: LlmClient = {
+      generateText: async () => 'Rohit Sharma hits his 999th six!',
+    };
+
+    const queue = new CommentaryQueue(pool, hallucinatingLlm, {
+      broadcast: async (_m, msg) => {
+        events.push(msg as { type: string; seq?: number; text?: string });
+      },
+    });
+
+    const text = await queue.processBall(ball);
+    expect(text).toContain('Mitchell Starc to Rohit Sharma');
+    expect(text).not.toContain('999');
+    expect(events).toEqual([{ type: 'commentary', seq: 1, text }]);
+  });
+
+  it('POST /api/matches/:id/ask grounds answers in match data, rejects hallucinations, and refuses unsupported questions', async () => {
+    const pool = createInMemoryPool();
+
+    await insertBall(pool, 'demo', {
+      innings: 1,
+      over_num: 0,
+      ball_in_over: 1,
+      batter: 'Rohit Sharma',
+      non_striker: 'Shubman Gill',
+      bowler: 'Mitchell Starc',
+      runs_bat: 4,
+      runs_extras: 0,
+      extra_type: null,
+      is_wicket: false,
+      wicket_kind: null,
+      dismissed_batter: null,
+      commentary: null,
+    });
+
+    // Fake LLM hallucinates "42" runs when actual top scorer has 4 -> must fall back to template with 4
+    const hallucinatingLlm: LlmClient = {
+      generateText: async () => 'Rohit Sharma is the top scorer with 42 runs.',
+    };
+
+    const app = createApp({ pool, jwtSecret: TEST_SECRET, llmClient: hallucinatingLlm });
+
+    const topScorer = await request(app)
+      .post('/api/matches/demo/ask')
+      .send({ question: 'who is the top scorer?' });
+    expect(topScorer.status).toBe(200);
+    expect(topScorer.body.answer).toContain('Rohit Sharma');
+    expect(topScorer.body.answer).toContain('4');
+    expect(topScorer.body.answer).not.toContain('42');
+
+    const willWin = await request(app)
+      .post('/api/matches/demo/ask')
+      .send({ question: 'who will win?' });
+    expect(willWin.status).toBe(200);
+    expect(willWin.body.answer).toBe(UNSUPPORTED_REFUSAL);
+
+    const dhoniAvg = await request(app)
+      .post('/api/matches/demo/ask')
+      .send({ question: "what is Dhoni's average?" });
+    expect(dhoniAvg.status).toBe(200);
+    expect(dhoniAvg.body.answer).toBe(UNSUPPORTED_REFUSAL);
+  });
+});

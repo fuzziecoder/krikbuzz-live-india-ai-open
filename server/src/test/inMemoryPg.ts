@@ -320,6 +320,15 @@ export function createInMemoryPool(): Pool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
+    if (/^UPDATE balls SET commentary = \$1 WHERE match_id = \$2 AND seq = \$3$/i.test(normalized)) {
+      const [commentary, matchId, seq] = params as [string, string, number];
+      const ball = balls.find((b) => b.match_id === matchId && b.seq === seq);
+      if (ball) {
+        ball.commentary = commentary;
+      }
+      return { rows: [], rowCount: ball ? 1 : 0 } as unknown as QueryResult;
+    }
+
     if (/^INSERT INTO chat_messages /i.test(normalized)) {
       const [match_id, user_id, message] = params as [string, number, string];
       const row = {
