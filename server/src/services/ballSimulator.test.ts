@@ -357,4 +357,49 @@ describe('BallSimulator & simulator domain', () => {
     expect(new Set(seenOrder)).toEqual(new Set(expectedPrefix));
     expect(seenOrder.slice(2)).toEqual(expectedPrefix.slice(2));
   });
+
+  it('resumes from 119 legal balls, closes innings at 120th legal ball, and starts innings 2 on next ball', async () => {
+    const pool = createInMemoryPool();
+    const { insertBall } = await import('../repositories/ballsRepository');
+
+    // Seed 119 legal balls in cycle 1, innings 1
+    for (let i = 0; i < 119; i++) {
+      await insertBall(pool, 'demo', {
+        cycle: 1,
+        innings: 1,
+        over_num: Math.floor(i / 6),
+        ball_in_over: (i % 6) + 1,
+        batter: 'Rohit Sharma',
+        non_striker: 'Shubman Gill',
+        bowler: 'Mitchell Starc',
+        runs_bat: 0,
+        runs_extras: 0,
+        extra_type: null,
+        is_wicket: false,
+        wicket_kind: null,
+        dismissed_batter: null,
+        commentary: null,
+      });
+    }
+
+    const sim = new BallSimulator({
+      pool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      rng: () => 0.1, // always legal dot ball
+    });
+
+    // 120th legal ball completes innings 1 (over 19, ball 6 -> 20.0 overs)
+    const ball120 = await sim.step();
+    expect(ball120?.innings).toBe(1);
+    expect(ball120?.over_num).toBe(19);
+    expect(ball120?.ball_in_over).toBe(6);
+
+    // Following ball must start innings 2 (never a 121st legal ball)
+    const nextInningsBall = await sim.step();
+    expect(nextInningsBall?.cycle).toBe(1);
+    expect(nextInningsBall?.innings).toBe(2);
+    expect(nextInningsBall?.over_num).toBe(0);
+    expect(nextInningsBall?.ball_in_over).toBe(1);
+  });
 });

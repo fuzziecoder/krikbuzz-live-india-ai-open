@@ -1,5 +1,6 @@
 import type { NewBallInput } from '../repositories/ballsRepository';
 import type { Ball } from '../shared/types';
+import { selectCurrentInningsBalls } from './scoreboard';
 
 export const TEAM_A_SQUAD = [
   'Rohit Sharma',
@@ -105,32 +106,25 @@ function pickNextBatterOnWicket(
 }
 
 /**
- * Reconstructs simulator state from persisted balls so a restarted server
- * resumes seamlessly from the exact over, ball, and innings.
+ * Reconstructs simulator state from stored balls of the latest (cycle, innings) only,
+ * so historical cycles never skew legalBalls or wickets on resume.
  */
 export function deriveSimulatorState(
   balls: readonly Ball[],
   oversLimit = 20,
 ): SimulatorState {
-  if (balls.length === 0) {
-    return createInitialSimulatorState(1, oversLimit);
+  const currentBalls = selectCurrentInningsBalls(balls);
+  if (currentBalls.length === 0) {
+    return createInitialSimulatorState(1, oversLimit, 1);
   }
 
-  let state = createInitialSimulatorState(1, oversLimit);
+  const last = currentBalls[currentBalls.length - 1];
+  const latestCycle = last.cycle ?? 1;
+  const latestInnings = last.innings;
+  const state = createInitialSimulatorState(latestInnings, oversLimit, latestCycle);
+  const battingSquad = latestInnings === 1 ? TEAM_A_SQUAD : TEAM_B_SQUAD;
 
-  for (const ball of balls) {
-    if (isInningsComplete(state)) {
-      const nextInnings = state.innings === 1 ? 2 : 1;
-      const nextCycle = nextInnings === 1 ? state.cycle + 1 : state.cycle;
-      state = createInitialSimulatorState(nextInnings, oversLimit, nextCycle);
-    }
-
-    // If persisted innings jumped (e.g. from external seed), align with ball.innings
-    if (ball.innings !== state.innings) {
-      const nextCycle = ball.innings === 1 && state.innings === 2 ? state.cycle + 1 : (ball.cycle ?? state.cycle);
-      state = createInitialSimulatorState(ball.innings, oversLimit, nextCycle);
-    }
-
+  for (const ball of currentBalls) {
     const legal = isLegalBall(ball);
     state.deliveriesInOver += 1;
     if (legal) {
@@ -139,7 +133,6 @@ export function deriveSimulatorState(
 
     const runOut = ball.wicket_kind === 'runout' || ball.wicket_kind === 'run_out';
     if (ball.is_wicket && (legal || runOut)) {
-      const battingSquad = state.innings === 1 ? TEAM_A_SQUAD : TEAM_B_SQUAD;
       const dismissedIsNonStriker =
         ball.dismissed_batter !== null &&
         ball.dismissed_batter === battingSquad[state.nonStrikerIdx] &&
