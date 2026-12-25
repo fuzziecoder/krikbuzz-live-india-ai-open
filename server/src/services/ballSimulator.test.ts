@@ -458,4 +458,60 @@ describe('BallSimulator & simulator domain', () => {
     expect(nextBall?.over_num).toBe(0);
     expect(nextBall?.ball_in_over).toBe(1);
   });
+
+  it('re-acquires advisory lock with backoff and resumes when lock client connection drops', async () => {
+    const { EventEmitter } = await import('node:events');
+    const basePool = createInMemoryPool();
+    const lockClients: Array<InstanceType<typeof EventEmitter> & { query: any; release: any }> = [];
+
+    const wrappedPool = {
+      query: (sql: string, params?: unknown[]) => basePool.query(sql, params),
+      connect: async () => {
+        const realClient = await basePool.connect();
+        const emitterClient = Object.assign(new EventEmitter(), {
+          query: realClient.query.bind(realClient),
+          release: (destroy?: boolean) => {
+            if (destroy) {
+              // Simulate Postgres automatically releasing session advisory locks on disconnect
+              void realClient.query('SELECT pg_advisory_unlock(hashtext($1))', ['sim:demo']);
+            }
+            realClient.release();
+          },
+        });
+        lockClients.push(emitterClient);
+        return emitterClient;
+      },
+    } as unknown as typeof basePool;
+
+    const sim = new BallSimulator({
+      pool: wrappedPool,
+      matchId: 'demo',
+      intervalMs: 60_000,
+      reconnectBaseDelayMs: 20,
+      rng: () => 0.1,
+    });
+
+    expect(await sim.start()).toBe(true);
+    expect(sim.hasAdvisoryLock()).toBe(true);
+
+    const b1 = await sim.step();
+    expect(b1?.seq).toBe(1);
+
+    // Simulate connection drop on the lock client
+    const firstLockClient = lockClients[0];
+    firstLockClient.emit('error', new Error('connection terminated unexpectedly'));
+    expect(sim.hasAdvisoryLock()).toBe(false);
+
+    // Wait for backoff retry to re-acquire lock
+    await new Promise((r) => setTimeout(r, 80));
+    expect(sim.hasAdvisoryLock()).toBe(true);
+    expect(lockClients.length).toBeGreaterThanOrEqual(2);
+
+    // Resumes from last stored ball (seq 1 -> seq 2)
+    const b2 = await sim.step();
+    expect(b2?.seq).toBe(2);
+    expect(b2?.ball_in_over).toBe(2);
+
+    await sim.stop();
+  });
 });

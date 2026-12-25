@@ -37,7 +37,9 @@ Real-time cricket match centre: live ball-by-ball scores over WebSockets, AI com
 
 ## Setup
 
-Requirements: Node 20+, a PostgreSQL database (local, Neon or Supabase), and optionally Redis.
+Requirements: Node 20+, a PostgreSQL database (Supabase session pooler on port 5432 or local Postgres), and optionally Redis.
+
+> **Supabase note:** Use the **Session pooler** connection string on port **5432** (not the Transaction pooler on port 6543, which does not support session-level advisory locks). Verify connectivity anytime with `npm run dbcheck --prefix server`.
 
 ```bash
 git clone https://github.com/<your-username>/krikbuzz-live.git
@@ -70,7 +72,8 @@ Copy `.env.example` and fill in the values. Never commit `.env`.
 | Variable | Required | Description |
 |---|---|---|
 | `PORT` | no | HTTP port (default 3000) |
-| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `DATABASE_URL` | yes | PostgreSQL connection string (Supabase session pooler on port 5432) |
+| `DB_POOL_MAX` | no | Max pg pool connections (default 5) |
 | `JWT_SECRET` | yes | Secret used to sign tokens (long random string) |
 | `ADMIN_EMAIL` | yes | Email of the seeded admin user |
 | `ADMIN_PASSWORD` | yes | Password of the seeded admin user |

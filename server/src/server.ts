@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createApp } from './app';
 import { config } from './config';
 import { runMigrations } from './db/migrate';
-import { pool } from './db/pool';
+import { pool, sanitizeDatabaseUrl } from './db/pool';
 import { seedDatabase } from './db/seed';
 import { logger } from './logger';
 import { createPubSub } from './pubsub/pubsub';
@@ -11,9 +11,18 @@ import { BallSimulator } from './services/ballSimulator';
 import { CommentaryQueue } from './services/commentaryQueue';
 import { createLlmClient, isPlaceholderApiKey } from './services/llmClient';
 import { createPredictionsService } from './services/predictionsService';
+import { startDailyPruneJob } from './services/pruneService';
 import { WsHub } from './ws/wsHub';
 
 async function start() {
+  const { port } = sanitizeDatabaseUrl(config.DATABASE_URL);
+  if (port === '6543') {
+    logger.fatal(
+      'Transaction pooler (port 6543) does not support session-level advisory locks. Use the Supabase session pooler on port 5432.',
+    );
+    process.exit(1);
+  }
+
   await runMigrations(pool);
   await seedDatabase(pool, config);
 
@@ -61,6 +70,8 @@ async function start() {
   simulators.set('demo', demoSimulator);
   await demoSimulator.start();
 
+  const pruneJob = startDailyPruneJob(pool, () => demoSimulator.hasAdvisoryLock());
+
   const server = http.createServer(app);
   wsHub.attachServer(server);
 
@@ -70,6 +81,7 @@ async function start() {
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down gracefully');
+    pruneJob.stop();
     for (const sim of simulators.values()) {
       await sim.stop();
     }

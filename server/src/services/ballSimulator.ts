@@ -11,6 +11,8 @@ import { findMatchById } from '../repositories/matchesRepository';
 import type { Ball } from '../shared/types';
 
 const MAX_PENDING_STEPS = 2;
+const DEFAULT_RECONNECT_BASE_MS = 1000;
+const MAX_RECONNECT_MS = 30_000;
 
 export interface BallSimulatorOptions {
   pool: Pool;
@@ -20,6 +22,7 @@ export interface BallSimulatorOptions {
   now?: () => number;
   insertBallFn?: typeof insertBall;
   onBall?: (ball: Ball) => void | Promise<void>;
+  reconnectBaseDelayMs?: number;
 }
 
 export class BallSimulator {
@@ -30,14 +33,17 @@ export class BallSimulator {
   private readonly now: () => number;
   private readonly insertBallFn: typeof insertBall;
   private readonly onBall?: (ball: Ball) => void | Promise<void>;
+  private readonly reconnectBaseDelayMs: number;
 
   private state: SimulatorState | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private nextAt = 0;
   private lockClient: PoolClient | null = null;
   private stepQueue: Promise<Ball | null> = Promise.resolve(null);
   private pendingSteps = 0;
+  private oversLimit = 20;
 
   constructor(options: BallSimulatorOptions) {
     this.pool = options.pool;
@@ -47,15 +53,20 @@ export class BallSimulator {
     this.now = options.now ?? Date.now;
     this.insertBallFn = options.insertBallFn ?? insertBall;
     this.onBall = options.onBall;
+    this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? DEFAULT_RECONNECT_BASE_MS;
   }
 
   public isRunning(): boolean {
     return this.running;
   }
 
+  public hasAdvisoryLock(): boolean {
+    return this.lockClient !== null;
+  }
+
   /**
-   * Acquires a session-level Postgres advisory lock so only one server instance
-   * simulates a given match at a time, then resumes from the last stored ball.
+   * Acquires a session-level Postgres advisory lock on one dedicated PoolClient
+   * for the lifetime of the lock, then resumes from the last stored ball.
    */
   public async start(): Promise<boolean> {
     if (this.running) {
@@ -66,7 +77,23 @@ export class BallSimulator {
     if (!match) {
       return false;
     }
+    this.oversLimit = match.overs_limit;
 
+    const acquired = await this.acquireLockClient();
+    if (!acquired) {
+      return false;
+    }
+
+    await this.initState(this.oversLimit);
+
+    this.running = true;
+    this.nextAt = this.now() + this.intervalMs;
+    this.scheduleNextTick();
+
+    return true;
+  }
+
+  private async acquireLockClient(): Promise<boolean> {
     const lockClient = await this.pool.connect();
     try {
       const lockRes = await lockClient.query<{ acquired: boolean }>(
@@ -78,19 +105,71 @@ export class BallSimulator {
         logger.info({ matchId: this.matchId }, 'Simulator advisory lock held by another instance');
         return false;
       }
+
+      if (typeof (lockClient as unknown as { on?: unknown }).on === 'function') {
+        lockClient.on('error', (err) => {
+          this.handleLockConnectionLost(err);
+        });
+      }
+
       this.lockClient = lockClient;
+      return true;
     } catch (err) {
       lockClient.release();
       throw err;
     }
+  }
 
-    await this.initState(match.overs_limit);
+  private handleLockConnectionLost(err: Error): void {
+    if (!this.running || !this.lockClient) {
+      return;
+    }
 
-    this.running = true;
-    this.nextAt = this.now() + this.intervalMs;
-    this.scheduleNextTick();
+    logger.warn({ err, matchId: this.matchId }, 'Simulator lock client dropped; re-acquiring');
 
-    return true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+
+    const deadClient = this.lockClient;
+    this.lockClient = null;
+    this.state = null; // Force resume from last stored ball once re-acquired
+    try {
+      deadClient.release(true);
+    } catch {
+      // Ignore release errors on broken client
+    }
+
+    this.scheduleReconnect(this.reconnectBaseDelayMs);
+  }
+
+  private scheduleReconnect(delayMs: number): void {
+    if (!this.running || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.reacquireAndResume(delayMs);
+    }, delayMs);
+  }
+
+  private async reacquireAndResume(currentDelayMs: number): Promise<void> {
+    if (!this.running) return;
+    try {
+      const acquired = await this.acquireLockClient();
+      if (!acquired) {
+        const nextDelay = Math.min(MAX_RECONNECT_MS, currentDelayMs * 2);
+        this.scheduleReconnect(nextDelay);
+        return;
+      }
+      await this.initState(this.oversLimit);
+      this.nextAt = this.now() + this.intervalMs;
+      this.scheduleNextTick();
+      logger.info({ matchId: this.matchId }, 'Simulator re-acquired advisory lock and resumed');
+    } catch (err) {
+      logger.warn({ err, matchId: this.matchId }, 'Simulator lock re-acquire failed; retrying');
+      const nextDelay = Math.min(MAX_RECONNECT_MS, currentDelayMs * 2);
+      this.scheduleReconnect(nextDelay);
+    }
   }
 
   /**
@@ -181,6 +260,10 @@ export class BallSimulator {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
     await this.stepQueue;
     if (this.lockClient) {

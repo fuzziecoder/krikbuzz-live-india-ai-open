@@ -42,11 +42,16 @@ describe.skipIf(!testDatabaseUrl)(
       }
     });
 
-    it('applies migrations to a clean schema, seeds demo, and allocates seqs 1..50 across 50 concurrent insertBall calls', async () => {
+    it('applies migrations 001-006 twice cleanly on empty schema, seeds idempotently, and allocates seqs 1..50 across 50 concurrent insertBall calls', async () => {
       if (!pgPool) return;
 
       await pgPool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-      await runMigrations(pgPool);
+      const firstRun = await runMigrations(pgPool);
+      expect(firstRun.length).toBeGreaterThanOrEqual(6);
+      const secondRun = await runMigrations(pgPool);
+      expect(secondRun).toEqual([]);
+
+      await seedDatabase(pgPool, config);
       await seedDatabase(pgPool, config);
 
       const inserted = await Promise.all(

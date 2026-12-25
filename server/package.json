@@ -6,7 +6,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc && node -e \"require('node:fs').cpSync('src/db/migrations', 'dist/db/migrations', { recursive: true })\"",
     "start": "node dist/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dbcheck": "tsx ../scripts/dbcheck.ts"
   },
   "dependencies": {
     "@types/jsonwebtoken": "^9.0.10",
