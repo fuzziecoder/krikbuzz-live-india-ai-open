@@ -23,6 +23,7 @@ interface PredictionPanelProps {
   history: PredictionHistoryItem[];
   onPredicted: (item: PredictionHistoryItem) => void;
   onRequireAuth: () => void;
+  onUnauthorized?: () => void;
 }
 
 const BUCKETS: Array<{ value: PredictionBucket; hint: string }> = [
@@ -39,6 +40,7 @@ export function PredictionPanel({
   history,
   onPredicted,
   onRequireAuth,
+  onUnauthorized,
 }: PredictionPanelProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +71,10 @@ export function PredictionPanel({
       await submitPrediction(matchId, token, { innings, over: targetOver, bucket });
       onPredicted({ key: currentKey, innings, over: targetOver, bucket });
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.();
+        return;
+      }
       if (err instanceof ApiError && err.status === 409) {
         onPredicted({ key: currentKey, innings, over: targetOver, bucket });
       }
@@ -139,15 +145,18 @@ export function PredictionPanel({
         })}
       </div>
 
-      {!user && (
-        <button
-          type="button"
-          onClick={onRequireAuth}
-          className="mt-2.5 text-xs font-semibold text-[#c4f53b] hover:underline"
-        >
-          Sign in to lock in your prediction →
-        </button>
-      )}
+      {!user ? (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-[14px] bg-[#1a1816] px-3.5 py-2.5 ring-1 ring-white/[0.06]">
+          <span className="text-xs text-white/70">Sign in to predict and chat</span>
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="rounded-full bg-[#F2F25A] px-3 py-1 text-[11px] font-bold text-[#121110]"
+          >
+            Sign in
+          </button>
+        </div>
+      ) : null}
 
       {error && (
         <p role="alert" className="mt-2 text-xs text-rose-300">

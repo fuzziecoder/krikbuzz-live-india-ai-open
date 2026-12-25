@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { computeScoreboard } from '../../server/src/domain/scoreboard';
 import type {
-  AuthResponse,
-  AuthUser,
   Ball,
   LeaderboardEntry,
   Scoreboard,
@@ -10,7 +8,7 @@ import type {
 } from '../../server/src/shared/types';
 import { fetchBalls, fetchLeaderboard, fetchMatchStats, fetchScoreboard } from './api/client';
 import { AskPanel } from './components/AskPanel';
-import { AuthBar } from './components/AuthBar';
+import { AuthPage } from './components/AuthPage';
 import { Badge } from './components/Badge';
 import { BallFeed } from './components/BallFeed';
 import { BottomNav, type NavSection } from './components/BottomNav';
@@ -24,11 +22,10 @@ import { ScorecardTable } from './components/ScorecardTable';
 import { Tabs, type TabOption } from './components/Tabs';
 import { Toast } from './components/Toast';
 import { Welcome } from './components/Welcome';
+import { useAuth } from './hooks/useAuth';
 import { useMatchSocket } from './hooks/useMatchSocket';
 
 const MATCH_ID = 'demo';
-const TOKEN_KEY = 'krikbuzz_token';
-const USER_KEY = 'krikbuzz_user';
 const ONBOARDED_KEY = 'krikbuzz_onboarded';
 
 type ChatItem = Extract<WsServerMessage, { type: 'chat' }>;
@@ -40,19 +37,6 @@ const CENTRE_TABS: readonly TabOption<CentreTab>[] = [
   { id: 'summary', label: 'Highlights' },
 ];
 
-function loadStoredAuth(): { token: string | null; user: AuthUser | null } {
-  try {
-    const token = localStorage.getItem(TOKEN_KEY);
-    const rawUser = localStorage.getItem(USER_KEY);
-    if (token && rawUser) {
-      return { token, user: JSON.parse(rawUser) as AuthUser };
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return { token: null, user: null };
-}
-
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) {
@@ -62,9 +46,16 @@ function getInitials(name: string): string {
 }
 
 export function App() {
-  const initialAuth = loadStoredAuth();
-  const [token, setToken] = useState<string | null>(initialAuth.token);
-  const [user, setUser] = useState<AuthUser | null>(initialAuth.user);
+  const {
+    token,
+    user,
+    authOpen,
+    openAuth,
+    closeAuth,
+    setAuth,
+    logout,
+    handleUnauthorized,
+  } = useAuth();
 
   const [onboarded, setOnboarded] = useState<boolean>(() => {
     try {
@@ -204,28 +195,6 @@ export function App() {
     }
   }
 
-  function handleAuthSuccess(auth: AuthResponse) {
-    setToken(auth.token);
-    setUser(auth.user);
-    try {
-      localStorage.setItem(TOKEN_KEY, auth.token);
-      localStorage.setItem(USER_KEY, JSON.stringify(auth.user));
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  function handleLogout() {
-    setToken(null);
-    setUser(null);
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
   function openMatchCentre(tab: CentreTab = 'scorecard') {
     setCentreTab(tab);
     setNavSection('live');
@@ -240,6 +209,10 @@ export function App() {
 
   if (!onboarded) {
     return <Welcome onContinue={completeOnboarding} />;
+  }
+
+  if (authOpen) {
+    return <AuthPage onAuthSuccess={setAuth} onContinueAsGuest={closeAuth} />;
   }
 
   const userPoints = leaderboard.find((e) => e.userId === user?.id)?.points ?? 0;
@@ -297,7 +270,23 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <AuthBar user={user} onAuthSuccess={handleAuthSuccess} onLogout={handleLogout} />
+            {user ? (
+              <button
+                type="button"
+                onClick={logout}
+                className="btn-press rounded-full bg-[#232120] px-3 py-1.5 text-xs font-bold text-white/80 ring-1 ring-white/[0.06] hover:text-white"
+              >
+                Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openAuth}
+                className="btn-press rounded-full bg-[#F2F25A] px-3.5 py-1.5 text-xs font-bold text-[#121110] hover:bg-[#ECEB4A]"
+              >
+                Sign in
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openMatchCentre('scorecard')}
@@ -345,7 +334,8 @@ export function App() {
             user={user}
             history={predictionHistory}
             onPredicted={(item) => setPredictionHistory((prev) => [item, ...prev].slice(0, 10))}
-            onRequireAuth={() => setToast({ message: 'Sign in using the top button.', variant: 'info' })}
+            onRequireAuth={openAuth}
+            onUnauthorized={handleUnauthorized}
           />
           <Leaderboard
             entries={leaderboard}
@@ -420,9 +410,8 @@ export function App() {
               token={token}
               user={user}
               messages={chatMessages}
-              onRequireAuth={() =>
-                setToast({ message: 'Sign in using the top button.', variant: 'info' })
-              }
+              onRequireAuth={openAuth}
+              onUnauthorized={handleUnauthorized}
             />
           </div>
         </div>

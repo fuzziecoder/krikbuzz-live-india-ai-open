@@ -10,6 +10,7 @@ interface ChatProps {
   user: AuthUser | null;
   messages: ChatItem[];
   onRequireAuth: () => void;
+  onUnauthorized?: () => void;
 }
 
 function formatTime(iso: string): string {
@@ -18,7 +19,14 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function Chat({ matchId, token, user, messages, onRequireAuth }: ChatProps) {
+export function Chat({
+  matchId,
+  token,
+  user,
+  messages,
+  onRequireAuth,
+  onUnauthorized,
+}: ChatProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +45,10 @@ export function Chat({ matchId, token, user, messages, onRequireAuth }: ChatProp
       await postChatMessage(matchId, token, trimmed);
       setText('');
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized?.();
+        return;
+      }
       if (err instanceof ApiError && err.status === 422) {
         setError('Message blocked by moderation');
       } else if (err instanceof ApiError && err.status === 429) {
@@ -104,33 +116,46 @@ export function Chat({ matchId, token, user, messages, onRequireAuth }: ChatProp
         </p>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-3 space-y-1.5">
-        <div className="flex gap-2">
-          <label htmlFor="chat-input" className="sr-only">
-            Fan chat message
-          </label>
-          <input
-            id="chat-input"
-            type="text"
-            maxLength={280}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={user ? 'Cheer on your team…' : 'Sign in to chat…'}
-            className="min-w-0 flex-1 rounded-2xl bg-black/50 px-3.5 py-2 text-sm text-white placeholder-slate-500 ring-1 ring-white/10"
-          />
+      {!user ? (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-[14px] bg-[#1a1816] px-3.5 py-2.5 ring-1 ring-white/[0.06]">
+          <span className="text-xs text-white/70">Sign in to predict and chat</span>
           <button
-            type="submit"
-            disabled={sending}
-            className="rounded-2xl bg-[#c4f53b] px-4 py-2 text-xs font-black text-[#05070b] hover:bg-[#d5ff5c] disabled:opacity-50"
+            type="button"
+            onClick={onRequireAuth}
+            className="rounded-full bg-[#F2F25A] px-3 py-1 text-[11px] font-bold text-[#121110]"
           >
-            Send
+            Sign in
           </button>
         </div>
-        <div className="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
-          <span>{!user ? 'Sign in required to post' : 'AI moderated'}</span>
-          <span>{text.length}/280</span>
-        </div>
-      </form>
+      ) : (
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-3 space-y-1.5">
+          <div className="flex gap-2">
+            <label htmlFor="chat-input" className="sr-only">
+              Fan chat message
+            </label>
+            <input
+              id="chat-input"
+              type="text"
+              maxLength={280}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Cheer on your team…"
+              className="min-w-0 flex-1 rounded-full bg-[#1a1816] px-4 py-2 text-sm text-white placeholder-white/40 ring-1 ring-white/10"
+            />
+            <button
+              type="submit"
+              disabled={sending}
+              className="btn-press rounded-full bg-[#F2F25A] px-4 py-2 text-xs font-bold text-[#121110] hover:bg-[#ECEB4A] disabled:opacity-50"
+            >
+              Send
+            </button>
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-white/45 tabular-nums">
+            <span>AI moderated</span>
+            <span>{text.length}/280</span>
+          </div>
+        </form>
+      )}
     </section>
   );
 }
