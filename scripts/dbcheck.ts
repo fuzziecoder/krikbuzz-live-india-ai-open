@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import { Pool } from '../server/node_modules/pg';
 import { config } from '../server/src/config';
 import { buildPoolConfig } from '../server/src/db/pool';
 
