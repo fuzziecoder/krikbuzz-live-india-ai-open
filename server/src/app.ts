@@ -11,17 +11,19 @@ import { AppError, errorHandler } from './errors';
 import { logger } from './logger';
 import { createRequireAuth, requireRole } from './middleware/auth';
 import { findMatchById } from './repositories/matchesRepository';
+import { createAiRouter } from './routes/ai';
 import { createAskRouter } from './routes/ask';
 import { createAuthRouter } from './routes/auth';
 import { createChatRouter } from './routes/chat';
 import { healthRouter } from './routes/health';
 import { createMatchesRouter } from './routes/matches';
 import { createPredictionsRouter } from './routes/predictions';
+import { AiStatusTracker } from './services/aiStatus';
 import { createAskService } from './services/askService';
 import { createAuthService } from './services/authService';
 import { BallSimulator } from './services/ballSimulator';
 import { createChatService, type ChatBroadcaster } from './services/chatService';
-import { createLlmClient, type LlmClient } from './services/llmClient';
+import { createLlmClient, isPlaceholderApiKey, type LlmClient } from './services/llmClient';
 import { createMatchesService } from './services/matchesService';
 import { createPredictionsService } from './services/predictionsService';
 import type { Ball } from './shared/types';
@@ -37,6 +39,7 @@ export interface AppDeps {
   llmClient?: LlmClient;
   broadcaster?: ChatBroadcaster;
   getWatchingCount?: (matchId: string) => number;
+  aiStatus?: AiStatusTracker;
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -44,6 +47,8 @@ export function createApp(deps: AppDeps = {}) {
   const jwtSecret = deps.jwtSecret ?? config.JWT_SECRET;
   const ballIntervalMs = deps.ballIntervalMs ?? config.BALL_INTERVAL_MS;
   const simulators = deps.simulators ?? new Map<string, BallSimulator>();
+  const effectiveProvider = isPlaceholderApiKey(config.LLM_API_KEY) ? 'none' : config.LLM_PROVIDER;
+  const aiStatus = deps.aiStatus ?? new AiStatusTracker(effectiveProvider);
   const llmClient =
     deps.llmClient ??
     createLlmClient(config.LLM_API_KEY, config.LLM_PROVIDER, config.LLM_MODEL_COMMENTARY);
@@ -57,7 +62,7 @@ export function createApp(deps: AppDeps = {}) {
     deps.broadcaster,
     config.LLM_MODEL_MODERATION,
   );
-  const askService = createAskService(dbPool, llmClient, config.LLM_MODEL_ASK);
+  const askService = createAskService(dbPool, llmClient, config.LLM_MODEL_ASK, aiStatus);
   const requireAuth = createRequireAuth(authService);
 
   const ensureSimulatorRunning = async (matchId: string) => {
@@ -100,6 +105,7 @@ export function createApp(deps: AppDeps = {}) {
   app.use('/api', createPredictionsRouter(predictionsService, requireAuth));
   app.use('/api', createChatRouter(chatService, requireAuth, deps.chatRateLimiter));
   app.use('/api', createAskRouter(askService));
+  app.use('/api', createAiRouter(aiStatus));
 
   // Admin health check helper route
   app.get('/api/admin/ping', requireAuth, requireRole('admin'), (_req, res) => {

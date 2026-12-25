@@ -361,11 +361,17 @@ export function createInMemoryPool(): Pool {
       return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
-    if (/^UPDATE balls SET commentary = \$1 WHERE match_id = \$2 AND seq = \$3$/i.test(normalized)) {
-      const [commentary, matchId, seq] = params as [string, string, number];
+    if (/^UPDATE balls SET commentary = \$1, commentary_source = \$2 WHERE match_id = \$3 AND seq = \$4$/i.test(normalized)) {
+      const [commentary, source, matchId, seq] = params as [
+        string,
+        'llm' | 'template',
+        string,
+        number,
+      ];
       const ball = balls.find((b) => b.match_id === matchId && b.seq === seq);
       if (ball) {
         ball.commentary = commentary;
+        ball.commentary_source = source;
       }
       return { rows: [], rowCount: ball ? 1 : 0 } as unknown as QueryResult;
     }

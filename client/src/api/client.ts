@@ -1,4 +1,5 @@
 import type {
+  AiStatus,
   AuthResponse,
   Ball,
   LeaderboardEntry,
@@ -68,6 +69,10 @@ export async function fetchMatchStats(
   return requestJson<{ matchId: string; watching: number }>(
     `/api/matches/${encodeURIComponent(matchId)}/stats`,
   );
+}
+
+export async function fetchAiStatus(): Promise<AiStatus> {
+  return requestJson<AiStatus>('/api/ai/status');
 }
 
 export async function login(email: string, password: string): Promise<AuthResponse> {

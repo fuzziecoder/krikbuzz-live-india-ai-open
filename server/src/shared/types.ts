@@ -2,6 +2,15 @@ export type ExtraType = 'wide' | 'noball' | 'bye' | 'legbye';
 
 export type WicketKind = 'bowled' | 'caught' | 'lbw' | 'runout' | 'stumped' | 'hitwicket';
 
+export type CommentarySource = 'llm' | 'template';
+
+export interface AiStatus {
+  provider: 'groq' | 'gemini' | 'none';
+  llmCalls: number;
+  fallbacks: number;
+  lastError: string | null;
+}
+
 export type UserRole = 'fan' | 'admin';
 
 export type PredictionBucket = '0-5' | '6-10' | '11+';
@@ -65,6 +74,7 @@ export interface Ball {
   wicket_kind: WicketKind | string | null;
   dismissed_batter: string | null;
   commentary?: string | null;
+  commentary_source?: CommentarySource | null;
   created_at?: string;
 }
 
@@ -104,7 +114,7 @@ export interface Scoreboard {
 
 export type WsServerMessage =
   | ({ type: 'ball'; broadcastAt?: number } & Ball)
-  | { type: 'commentary'; seq: number; text: string }
+  | { type: 'commentary'; seq: number; text: string; source?: CommentarySource }
   | { type: 'chat'; id: number; matchId: string; userId: number; userName: string; text: string; createdAt: string }
   | { type: 'prediction_scored'; innings: number; over: number; actualRuns: number }
   | { type: 'leaderboard'; matchId: string; entries: Array<{ userId: number; name: string; points: number; rank: number }> }

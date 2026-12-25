@@ -8,7 +8,7 @@ export interface UseMatchSocketOptions {
   initialSeq: number;
   enabled: boolean;
   onBall: (ball: Ball) => void;
-  onCommentary: (seq: number, text: string) => void;
+  onCommentary: (seq: number, text: string, source?: 'llm' | 'template') => void;
   onChat: (msg: Extract<WsServerMessage, { type: 'chat' }>) => void;
   onLeaderboard: (msg: Extract<WsServerMessage, { type: 'leaderboard' }>) => void;
   onPredictionScored: (msg: Extract<WsServerMessage, { type: 'prediction_scored' }>) => void;
@@ -73,7 +73,7 @@ export function useMatchSocket(options: UseMatchSocketOptions): ConnectionStatus
             }
             callbacksRef.current.onBall(msg);
           } else if (msg.type === 'commentary') {
-            callbacksRef.current.onCommentary(msg.seq, msg.text);
+            callbacksRef.current.onCommentary(msg.seq, msg.text, msg.source);
           } else if (msg.type === 'chat') {
             callbacksRef.current.onChat(msg);
           } else if (msg.type === 'leaderboard') {

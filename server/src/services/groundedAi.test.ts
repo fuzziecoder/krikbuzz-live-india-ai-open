@@ -44,7 +44,19 @@ describe('grounded AI commentary and ask-the-match', () => {
     const text = await queue.processBall(ball);
     expect(text).toContain('Mitchell Starc to Rohit Sharma');
     expect(text).not.toContain('999');
-    expect(events).toEqual([{ type: 'commentary', seq: 1, text }]);
+    expect(events).toEqual([{ type: 'commentary', seq: 1, text, source: 'template' }]);
+  });
+
+  it('GET /api/ai/status reports provider, llmCalls, fallbacks, and lastError', async () => {
+    const pool = createInMemoryPool();
+    const app = createApp({ pool, jwtSecret: TEST_SECRET });
+    const res = await request(app).get('/api/ai/status');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      provider: expect.stringMatching(/^(groq|gemini|none)$/),
+      llmCalls: expect.any(Number),
+      fallbacks: expect.any(Number),
+    });
   });
 
   it('commentary queue skips LLM for non-notable balls or when no WS clients are connected', async () => {

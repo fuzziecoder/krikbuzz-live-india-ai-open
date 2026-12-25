@@ -8,7 +8,7 @@ export type NewBallInput = Omit<Ball, 'id' | 'seq' | 'match_id' | 'created_at'>;
 const BALL_COLUMNS = `
   id, match_id, seq, cycle, innings, over_num, ball_in_over,
   batter, non_striker, bowler, runs_bat, runs_extras, extra_type,
-  is_wicket, wicket_kind, dismissed_batter, commentary, created_at
+  is_wicket, wicket_kind, dismissed_batter, commentary, commentary_source, created_at
 `;
 
 /**
@@ -137,9 +137,10 @@ export async function updateBallCommentary(
   matchId: string,
   seq: number,
   commentary: string,
+  source: 'llm' | 'template' = 'template',
 ): Promise<void> {
   await db.query(
-    `UPDATE balls SET commentary = $1 WHERE match_id = $2 AND seq = $3`,
-    [commentary, matchId, seq],
+    `UPDATE balls SET commentary = $1, commentary_source = $2 WHERE match_id = $3 AND seq = $4`,
+    [commentary, source, matchId, seq],
   );
 }

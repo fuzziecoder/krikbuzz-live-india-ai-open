@@ -6,9 +6,10 @@ import { pool } from './db/pool';
 import { seedDatabase } from './db/seed';
 import { logger } from './logger';
 import { createPubSub } from './pubsub/pubsub';
+import { AiStatusTracker } from './services/aiStatus';
 import { BallSimulator } from './services/ballSimulator';
 import { CommentaryQueue } from './services/commentaryQueue';
-import { createLlmClient } from './services/llmClient';
+import { createLlmClient, isPlaceholderApiKey } from './services/llmClient';
 import { createPredictionsService } from './services/predictionsService';
 import { WsHub } from './ws/wsHub';
 
@@ -18,6 +19,8 @@ async function start() {
 
   const pubsub = createPubSub(config.REDIS_URL);
   const wsHub = new WsHub(pool, pubsub);
+  const effectiveProvider = isPlaceholderApiKey(config.LLM_API_KEY) ? 'none' : config.LLM_PROVIDER;
+  const aiStatus = new AiStatusTracker(effectiveProvider);
   const llmClient = createLlmClient(
     config.LLM_API_KEY,
     config.LLM_PROVIDER,
@@ -27,6 +30,7 @@ async function start() {
   const commentaryQueue = new CommentaryQueue(pool, llmClient, wsHub, {
     model: config.LLM_MODEL_COMMENTARY,
     hasConnectedClients: (matchId) => wsHub.getClientCount(matchId) > 0,
+    aiStatus,
   });
   const simulators = new Map<string, BallSimulator>();
 
@@ -45,6 +49,7 @@ async function start() {
     onBall,
     broadcaster: wsHub,
     getWatchingCount: (matchId) => wsHub.getClientCount(matchId),
+    aiStatus,
   });
 
   const demoSimulator = new BallSimulator({

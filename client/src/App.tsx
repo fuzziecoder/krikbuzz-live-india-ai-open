@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AiStatus,
   LeaderboardEntry,
   WsServerMessage,
 } from '../../server/src/shared/types';
-import { fetchLeaderboard, fetchMatchStats } from './api/client';
+import { fetchAiStatus, fetchLeaderboard, fetchMatchStats } from './api/client';
 import { AskPanel } from './components/AskPanel';
 import { AuthPage } from './components/AuthPage';
 import { Badge } from './components/Badge';
@@ -81,6 +82,7 @@ export function App() {
   } = useScoreboard(MATCH_ID);
 
   const [watching, setWatching] = useState(0);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
@@ -94,12 +96,14 @@ export function App() {
     setLeaderboardLoading(true);
     setLeaderboardError(null);
     try {
-      const [lb, stats] = await Promise.all([
+      const [lb, stats, ai] = await Promise.all([
         fetchLeaderboard(MATCH_ID),
         fetchMatchStats(MATCH_ID).catch(() => ({ matchId: MATCH_ID, watching: 0 })),
+        fetchAiStatus().catch(() => null),
       ]);
       setLeaderboard(lb);
       setWatching(stats.watching);
+      if (ai) setAiStatus(ai);
     } catch (err) {
       setLeaderboardError(err instanceof Error ? err.message : 'Failed to load leaderboard');
     } finally {
@@ -405,7 +409,14 @@ export function App() {
       <BottomNav active={navSection} onChange={setNavSection} />
 
       <footer className="mx-auto max-w-7xl px-4 py-4 text-center text-[11px] text-white/45">
-        Krikbuzz Live • Match Centre
+        {aiStatus ? (
+          <span className="tabular-nums">
+            AI: {aiStatus.provider.charAt(0).toUpperCase() + aiStatus.provider.slice(1)} •{' '}
+            {aiStatus.llmCalls} calls • {aiStatus.fallbacks} fallbacks
+          </span>
+        ) : (
+          <span>Krikbuzz Live • Match Centre</span>
+        )}
       </footer>
 
       <Toast

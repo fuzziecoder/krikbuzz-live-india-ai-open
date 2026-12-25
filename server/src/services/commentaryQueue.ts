@@ -6,7 +6,8 @@ import {
 import { computeScoreboard } from '../domain/scoreboard';
 import { logger } from '../logger';
 import { getCurrentInningsBalls, updateBallCommentary } from '../repositories/ballsRepository';
-import type { Ball, WsServerMessage } from '../shared/types';
+import type { Ball, CommentarySource, WsServerMessage } from '../shared/types';
+import type { AiStatusTracker } from './aiStatus';
 import type { LlmClient } from './llmClient';
 
 export interface CommentaryBroadcaster {
@@ -16,6 +17,7 @@ export interface CommentaryBroadcaster {
 export interface CommentaryQueueOptions {
   model?: string;
   hasConnectedClients?: (matchId: string) => boolean;
+  aiStatus?: AiStatusTracker;
 }
 
 const JOB_TIMEOUT_MS = 3000;
@@ -27,7 +29,8 @@ export function isNotableBall(ball: Ball): boolean {
     ball.runs_bat === 6 ||
     ball.is_wicket ||
     ball.extra_type !== null ||
-    ball.runs_extras > 0
+    ball.runs_extras > 0 ||
+    ball.seq % 5 === 0
   );
 }
 
@@ -37,6 +40,7 @@ export class CommentaryQueue {
   private readonly broadcaster?: CommentaryBroadcaster;
   private readonly model: string;
   private readonly hasConnectedClients: (matchId: string) => boolean;
+  private readonly aiStatus?: AiStatusTracker;
   private readonly queue: Ball[] = [];
   private activeCount = 0;
 
@@ -51,6 +55,7 @@ export class CommentaryQueue {
     this.broadcaster = broadcaster;
     this.model = options.model ?? 'llama-3.1-8b-instant';
     this.hasConnectedClients = options.hasConnectedClients ?? (() => true);
+    this.aiStatus = options.aiStatus;
   }
 
   public enqueue(ball: Ball): void {
@@ -77,6 +82,7 @@ export class CommentaryQueue {
     const { balls } = await getCurrentInningsBalls(this.pool, ball.match_id);
     const board = computeScoreboard(balls);
     let text = buildDeterministicCommentary(ball, board);
+    let source: CommentarySource = 'template';
 
     const shouldCallLlm = isNotableBall(ball) && this.hasConnectedClients(ball.match_id);
     if (shouldCallLlm) {
@@ -112,20 +118,24 @@ export class CommentaryQueue {
         });
         if (validateCommentaryOutput(candidate, facts)) {
           text = candidate.trim();
+          source = 'llm';
+          this.aiStatus?.recordLlmSuccess();
         } else {
+          this.aiStatus?.recordFallback('Ungrounded commentary output rejected');
           logger.warn({ seq: ball.seq }, 'Rejected ungrounded LLM commentary; using template');
         }
-      } catch {
-        // Deterministic template already set
+      } catch (err) {
+        this.aiStatus?.recordFallback(err instanceof Error ? err.message : 'LLM commentary failed');
       }
     }
 
-    await updateBallCommentary(this.pool, ball.match_id, ball.seq, text);
+    await updateBallCommentary(this.pool, ball.match_id, ball.seq, text, source);
     if (this.broadcaster) {
       await this.broadcaster.broadcast(ball.match_id, {
         type: 'commentary',
         seq: ball.seq,
         text,
+        source,
       });
     }
     return text;

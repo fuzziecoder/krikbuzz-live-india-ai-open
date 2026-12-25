@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Ball } from '../../../server/src/shared/types';
+import { Badge } from './Badge';
 import { Skeleton } from './Skeleton';
 
 interface BallFeedProps {
@@ -117,6 +118,11 @@ export function BallFeed({ balls, loading, error }: BallFeedProps) {
                         {ball.over_num}.{ball.ball_in_over} • {ball.bowler} to {ball.batter}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        {ball.commentary_source === 'llm' ? (
+                          <Badge variant="ai">AI</Badge>
+                        ) : ball.commentary_source === 'template' ? (
+                          <Badge variant="auto">Auto</Badge>
+                        ) : null}
                         {ball.created_at && (
                           <span className="tabular-nums text-[11px] text-slate-400">
                             {formatTime(ball.created_at)}

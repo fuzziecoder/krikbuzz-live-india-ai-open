@@ -11,6 +11,8 @@ import { computeScoreboard } from '../domain/scoreboard';
 import { AppError } from '../errors';
 import { getCurrentInningsBalls } from '../repositories/ballsRepository';
 import { findMatchById } from '../repositories/matchesRepository';
+import type { CommentarySource } from '../shared/types';
+import type { AiStatusTracker } from './aiStatus';
 import type { LlmClient } from './llmClient';
 
 const ASK_TIMEOUT_MS = 3000;
@@ -19,6 +21,7 @@ export function createAskService(
   pool: Pool,
   llmClient: LlmClient,
   askModel = 'llama-3.3-70b-versatile',
+  aiStatus?: AiStatusTracker,
 ) {
   async function llmFallbackIntent(question: string): Promise<AskIntent> {
     const prompt =
@@ -45,7 +48,10 @@ export function createAskService(
   }
 
   return {
-    async ask(matchId: string, question: string): Promise<{ answer: string }> {
+    async ask(
+      matchId: string,
+      question: string,
+    ): Promise<{ answer: string; source: CommentarySource }> {
       const match = await findMatchById(pool, matchId);
       if (!match) {
         throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${matchId}' not found`);
@@ -61,7 +67,7 @@ export function createAskService(
 
       const computed = computeFactsAndTemplateAnswer(intent, balls);
       if (!computed) {
-        return { answer: UNSUPPORTED_REFUSAL };
+        return { answer: UNSUPPORTED_REFUSAL, source: 'template' };
       }
 
       const prompt =
@@ -75,13 +81,15 @@ export function createAskService(
         });
         const trimmed = candidate.trim();
         if (trimmed && verifyGroundedNumbers(trimmed, computed.facts)) {
-          return { answer: trimmed };
+          aiStatus?.recordLlmSuccess();
+          return { answer: trimmed, source: 'llm' };
         }
-      } catch {
-        // Fall back to deterministic template answer
+        aiStatus?.recordFallback('Ungrounded Ask output rejected');
+      } catch (err) {
+        aiStatus?.recordFallback(err instanceof Error ? err.message : 'LLM Ask failed');
       }
 
-      return { answer: computed.templateAnswer };
+      return { answer: computed.templateAnswer, source: 'template' };
     },
   };
 }
