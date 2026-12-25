@@ -14,6 +14,26 @@ export class AppError extends Error {
   }
 }
 
+function isDatabaseError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: string };
+  if (e.name === 'DatabaseError') return true;
+  if (typeof e.code === 'string') {
+    if (
+      e.code.startsWith('08') ||
+      e.code.startsWith('53') ||
+      e.code.startsWith('57') ||
+      e.code === 'ECONNREFUSED' ||
+      e.code === 'ETIMEDOUT' ||
+      e.code === 'ENOTFOUND' ||
+      e.code === 'ECONNRESET'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof AppError) {
     res.status(err.statusCode).json({
@@ -46,7 +66,24 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
-  logger.error({ err }, 'Unhandled error');
+  if (isDatabaseError(err)) {
+    logger.error(
+      { err, stack: err instanceof Error ? err.stack : undefined },
+      'Database error',
+    );
+    res.status(503).json({
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database temporarily unavailable',
+      },
+    });
+    return;
+  }
+
+  logger.error(
+    { err, stack: err instanceof Error ? err.stack : undefined },
+    'Unhandled error',
+  );
   res.status(500).json({
     error: {
       code: 'INTERNAL_ERROR',

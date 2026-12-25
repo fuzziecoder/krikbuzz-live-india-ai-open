@@ -163,4 +163,29 @@ describe('auth, roles, and rate limiting', () => {
     expect(limited.headers['retry-after']).toBeDefined();
     expect(limited.body.error.code).toBe('RATE_LIMITED');
   });
+
+  it('returns 503 DATABASE_UNAVAILABLE when the database fails during login', async () => {
+    const failingPool = {
+      query: async () => {
+        const err = new Error('quota exceeded') as Error & { code?: string };
+        err.name = 'DatabaseError';
+        err.code = '53000';
+        throw err;
+      },
+    } as unknown as ReturnType<typeof createInMemoryPool>;
+
+    const app = createApp({ pool: failingPool, jwtSecret: TEST_SECRET });
+    const res = await request(app).post('/api/auth/login').send({
+      email: 'user@example.com',
+      password: 'password123',
+    });
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database temporarily unavailable',
+      },
+    });
+  });
 });
