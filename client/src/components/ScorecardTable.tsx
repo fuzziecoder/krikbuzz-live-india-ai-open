@@ -8,7 +8,7 @@ interface ScorecardTableProps {
 export function ScorecardTable({ scoreboard, mode }: ScorecardTableProps) {
   if (!scoreboard) {
     return (
-      <div className="rounded-3xl bg-[#0b101b] p-5 text-center text-xs text-slate-400 ring-1 ring-white/10">
+      <div className="rounded-[28px] bg-[#232120] p-5 text-center text-xs text-white/60 ring-1 ring-white/[0.06]">
         Waiting for innings data…
       </div>
     );
@@ -27,42 +27,42 @@ export function ScorecardTable({ scoreboard, mode }: ScorecardTableProps) {
     return (
       <section
         aria-label="Innings summary"
-        className="space-y-3 rounded-3xl bg-[#0b101b] p-4 ring-1 ring-white/10"
+        className="space-y-3 rounded-[28px] bg-[#232120] p-4 ring-1 ring-white/[0.06]"
       >
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-2xl bg-black/30 p-3 text-center ring-1 ring-white/5">
-            <div className="text-[11px] text-slate-400">Fours</div>
-            <div className="mt-1 tabular-nums text-xl font-black text-amber-300">{fours}</div>
+          <div className="rounded-[14px] bg-[#1a1816] p-3 text-center ring-1 ring-white/[0.06]">
+            <div className="text-[11px] uppercase tracking-wider text-white/50">Fours</div>
+            <div className="mt-1 tabular-nums text-xl font-bold text-amber-300">{fours}</div>
           </div>
-          <div className="rounded-2xl bg-black/30 p-3 text-center ring-1 ring-white/5">
-            <div className="text-[11px] text-slate-400">Sixes</div>
-            <div className="mt-1 tabular-nums text-xl font-black text-[#c4f53b]">{sixes}</div>
+          <div className="rounded-[14px] bg-[#1a1816] p-3 text-center ring-1 ring-white/[0.06]">
+            <div className="text-[11px] uppercase tracking-wider text-white/50">Sixes</div>
+            <div className="mt-1 tabular-nums text-xl font-bold text-[#F2F25A]">{sixes}</div>
           </div>
-          <div className="rounded-2xl bg-black/30 p-3 text-center ring-1 ring-white/5">
-            <div className="text-[11px] text-slate-400">Extras</div>
-            <div className="mt-1 tabular-nums text-xl font-black text-slate-100">{extras}</div>
+          <div className="rounded-[14px] bg-[#1a1816] p-3 text-center ring-1 ring-white/[0.06]">
+            <div className="text-[11px] uppercase tracking-wider text-white/50">Extras</div>
+            <div className="mt-1 tabular-nums text-xl font-bold text-white">{extras}</div>
           </div>
         </div>
 
         {topBatter && (
-          <div className="flex items-center justify-between rounded-2xl bg-black/30 px-4 py-3 text-xs ring-1 ring-white/5">
+          <div className="flex items-center justify-between rounded-[14px] bg-[#1a1816] px-4 py-3 text-xs ring-1 ring-white/[0.06]">
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">Top Batter</div>
+              <div className="text-[10px] uppercase tracking-wider text-white/50">Top Batter</div>
               <div className="font-bold text-white">{topBatter.name}</div>
             </div>
-            <div className="tabular-nums font-extrabold text-[#c4f53b]">
+            <div className="tabular-nums font-bold text-[#F2F25A]">
               {topBatter.runs} ({topBatter.ballsFaced}) • SR {topBatter.strikeRate}
             </div>
           </div>
         )}
 
         {topBowler && (
-          <div className="flex items-center justify-between rounded-2xl bg-black/30 px-4 py-3 text-xs ring-1 ring-white/5">
+          <div className="flex items-center justify-between rounded-[14px] bg-[#1a1816] px-4 py-3 text-xs ring-1 ring-white/[0.06]">
             <div>
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">Top Bowler</div>
+              <div className="text-[10px] uppercase tracking-wider text-white/50">Top Bowler</div>
               <div className="font-bold text-white">{topBowler.name}</div>
             </div>
-            <div className="tabular-nums font-extrabold text-amber-300">
+            <div className="tabular-nums font-bold text-amber-300">
               {topBowler.wickets}/{topBowler.runsConceded} ({topBowler.overs})
             </div>
           </div>
@@ -71,39 +71,57 @@ export function ScorecardTable({ scoreboard, mode }: ScorecardTableProps) {
     );
   }
 
+  const battingTeam = scoreboard.innings === 2 ? 'Australia' : 'India';
+  const bowlingTeam = scoreboard.innings === 2 ? 'India' : 'Australia';
+
   return (
     <section
       aria-label="Full innings scorecard"
-      className="space-y-4 rounded-3xl bg-[#0b101b] p-4 ring-1 ring-white/10"
+      className="space-y-4 rounded-[28px] bg-[#232120] p-4 ring-1 ring-white/[0.06]"
     >
       <div>
-        <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-          Batting
-        </h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 text-[11px] text-slate-400">
-              <tr>
-                <th className="py-2 pr-2 font-semibold">Batter</th>
-                <th className="px-2 py-2 text-right font-semibold">R</th>
-                <th className="px-2 py-2 text-right font-semibold">B</th>
-                <th className="px-2 py-2 text-right font-semibold">4s</th>
-                <th className="px-2 py-2 text-right font-semibold">6s</th>
-                <th className="py-2 pl-2 text-right font-semibold">SR</th>
+          <table className="w-full border-separate border-spacing-y-1.5 text-left text-xs">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wider text-white/50">
+                <th className="py-1 pr-2 font-bold text-white">{battingTeam}</th>
+                <th className="px-1.5 py-1 text-center font-semibold">R</th>
+                <th className="px-1.5 py-1 text-center font-semibold">B</th>
+                <th className="px-1.5 py-1 text-center font-semibold">4S</th>
+                <th className="px-1.5 py-1 text-center font-semibold">6S</th>
+                <th className="py-1 pl-1.5 text-right font-semibold">SR</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5 tabular-nums">
+            <tbody className="tabular-nums">
               {scoreboard.batters.map((b) => (
                 <tr key={b.name}>
-                  <td className="py-2 pr-2 font-medium text-slate-100">
+                  <td className="py-1.5 pr-2 font-medium text-white">
                     {b.name}
-                    {!b.out && <span className="ml-1 text-[#c4f53b]">*</span>}
+                    {!b.out && <span className="ml-0.5 text-[#F2F25A]">*</span>}
                   </td>
-                  <td className="px-2 py-2 text-right font-bold text-white">{b.runs}</td>
-                  <td className="px-2 py-2 text-right text-slate-300">{b.ballsFaced}</td>
-                  <td className="px-2 py-2 text-right text-slate-300">{b.fours}</td>
-                  <td className="px-2 py-2 text-right text-slate-300">{b.sixes}</td>
-                  <td className="py-2 pl-2 text-right text-slate-300">{b.strikeRate.toFixed(1)}</td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 font-bold text-white">
+                      {b.runs}
+                    </span>
+                  </td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 text-white/80">
+                      {b.ballsFaced}
+                    </span>
+                  </td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 text-white/80">
+                      {b.fours}
+                    </span>
+                  </td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 text-white/80">
+                      {b.sixes}
+                    </span>
+                  </td>
+                  <td className="py-1.5 pl-1.5 text-right font-semibold text-white/80">
+                    {Math.round(b.strikeRate)}%
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -111,29 +129,46 @@ export function ScorecardTable({ scoreboard, mode }: ScorecardTableProps) {
         </div>
       </div>
 
-      <div>
-        <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-          Bowling
-        </h3>
+      <div className="border-t border-white/[0.06] pt-3">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 text-[11px] text-slate-400">
-              <tr>
-                <th className="py-2 pr-2 font-semibold">Bowler</th>
-                <th className="px-2 py-2 text-right font-semibold">O</th>
-                <th className="px-2 py-2 text-right font-semibold">R</th>
-                <th className="px-2 py-2 text-right font-semibold">W</th>
-                <th className="py-2 pl-2 text-right font-semibold">Econ</th>
+          <table className="w-full border-separate border-spacing-y-1.5 text-left text-xs">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wider text-white/50">
+                <th className="py-1 pr-2 font-bold text-white">{bowlingTeam}</th>
+                <th className="px-1.5 py-1 text-center font-semibold">O</th>
+                <th className="px-1.5 py-1 text-center font-semibold">M</th>
+                <th className="px-1.5 py-1 text-center font-semibold">R</th>
+                <th className="px-1.5 py-1 text-center font-semibold">W</th>
+                <th className="py-1 pl-1.5 text-right font-semibold">EC</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5 tabular-nums">
+            <tbody className="tabular-nums">
               {scoreboard.bowlers.map((bw) => (
                 <tr key={bw.name}>
-                  <td className="py-2 pr-2 font-medium text-slate-100">{bw.name}</td>
-                  <td className="px-2 py-2 text-right text-slate-300">{bw.overs}</td>
-                  <td className="px-2 py-2 text-right text-slate-300">{bw.runsConceded}</td>
-                  <td className="px-2 py-2 text-right font-bold text-white">{bw.wickets}</td>
-                  <td className="py-2 pl-2 text-right text-slate-300">{bw.economy.toFixed(1)}</td>
+                  <td className="py-1.5 pr-2 font-medium text-white">{bw.name}</td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-8 rounded-full bg-[#2e2c2a] px-2 py-1 text-white/80">
+                      {bw.overs}
+                    </span>
+                  </td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 text-white/80">
+                      0
+                    </span>
+                  </td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 text-white/80">
+                      {bw.runsConceded}
+                    </span>
+                  </td>
+                  <td className="px-1 text-center">
+                    <span className="inline-block min-w-7 rounded-full bg-[#2e2c2a] px-2 py-1 font-bold text-white">
+                      {bw.wickets}
+                    </span>
+                  </td>
+                  <td className="py-1.5 pl-1.5 text-right font-semibold text-white/80">
+                    {bw.economy.toFixed(2)}
+                  </td>
                 </tr>
               ))}
             </tbody>

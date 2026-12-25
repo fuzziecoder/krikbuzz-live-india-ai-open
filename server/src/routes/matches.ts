@@ -14,6 +14,7 @@ const sinceQuerySchema = z.object({
 export interface MatchesRouterOptions {
   requireAuth?: RequestHandler;
   onSimulate?: (matchId: string) => Promise<{ status: string; matchId: string }>;
+  getWatchingCount?: (matchId: string) => number;
 }
 
 export function createMatchesRouter(
@@ -47,6 +48,18 @@ export function createMatchesRouter(
       const { id } = matchIdParamSchema.parse(req.params);
       const scoreboard = await matchesService.getScoreboard(id);
       res.status(200).json({ scoreboard });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/matches/:id/stats', async (req, res, next) => {
+    try {
+      const { id } = matchIdParamSchema.parse(req.params);
+      // Verify match exists
+      await matchesService.getScoreboard(id);
+      const watching = options.getWatchingCount ? options.getWatchingCount(id) : 0;
+      res.status(200).json({ matchId: id, watching });
     } catch (err) {
       next(err);
     }

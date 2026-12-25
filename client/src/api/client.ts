@@ -62,6 +62,14 @@ export async function fetchLeaderboard(matchId: string): Promise<LeaderboardEntr
   return data.leaderboard;
 }
 
+export async function fetchMatchStats(
+  matchId: string,
+): Promise<{ matchId: string; watching: number }> {
+  return requestJson<{ matchId: string; watching: number }>(
+    `/api/matches/${encodeURIComponent(matchId)}/stats`,
+  );
+}
+
 export async function login(email: string, password: string): Promise<AuthResponse> {
   return requestJson<AuthResponse>('/api/auth/login', {
     method: 'POST',

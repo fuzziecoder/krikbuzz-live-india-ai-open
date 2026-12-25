@@ -36,6 +36,7 @@ export interface AppDeps {
   simulators?: Map<string, BallSimulator>;
   llmClient?: LlmClient;
   broadcaster?: ChatBroadcaster;
+  getWatchingCount?: (matchId: string) => number;
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -93,6 +94,7 @@ export function createApp(deps: AppDeps = {}) {
     createMatchesRouter(matchesService, {
       requireAuth,
       onSimulate: ensureSimulatorRunning,
+      getWatchingCount: deps.getWatchingCount,
     }),
   );
   app.use('/api', createPredictionsRouter(predictionsService, requireAuth));

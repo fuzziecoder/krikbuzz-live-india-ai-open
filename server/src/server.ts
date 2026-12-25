@@ -39,7 +39,13 @@ async function start() {
     commentaryQueue.enqueue(ball);
   };
 
-  const app = createApp({ pool, simulators, onBall, broadcaster: wsHub });
+  const app = createApp({
+    pool,
+    simulators,
+    onBall,
+    broadcaster: wsHub,
+    getWatchingCount: (matchId) => wsHub.getClientCount(matchId),
+  });
 
   const demoSimulator = new BallSimulator({
     pool,
