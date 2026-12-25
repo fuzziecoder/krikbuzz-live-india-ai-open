@@ -1,0 +1,136 @@
+import { useState, type FormEvent } from 'react';
+import type { AuthUser, WsServerMessage } from '../../../server/src/shared/types';
+import { ApiError, postChatMessage } from '../api/client';
+
+type ChatItem = Extract<WsServerMessage, { type: 'chat' }>;
+
+interface ChatProps {
+  matchId: string;
+  token: string | null;
+  user: AuthUser | null;
+  messages: ChatItem[];
+  onRequireAuth: () => void;
+}
+
+function formatTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function Chat({ matchId, token, user, messages, onRequireAuth }: ChatProps) {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !user) {
+      onRequireAuth();
+      return;
+    }
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setError(null);
+    setSending(true);
+    try {
+      await postChatMessage(matchId, token, trimmed);
+      setText('');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        setError('Message blocked by moderation');
+      } else if (err instanceof ApiError && err.status === 429) {
+        const retryMatch = err.message.match(/(\d+)/);
+        const seconds = retryMatch ? retryMatch[1] : '10';
+        setError(`Slow down, try again in ${seconds}s`);
+      } else {
+        setError(err instanceof Error ? err.message : 'Message failed');
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <section
+      aria-label="Live fan chat"
+      className="rounded-3xl bg-[#0b101b] p-4 ring-1 ring-white/10"
+    >
+      <div className="mb-2.5 flex items-center justify-between">
+        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
+          Fan Chat
+        </h2>
+        <span className="text-[11px] text-slate-400">5 msgs / 10s</span>
+      </div>
+
+      {messages.length === 0 ? (
+        <p className="rounded-2xl bg-black/30 p-4 text-center text-xs text-slate-400">
+          No chat messages yet. Start the conversation!
+        </p>
+      ) : (
+        <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
+          {messages.map((m) => {
+            const isOwn = user?.id === m.userId;
+            return (
+              <li
+                key={m.id}
+                className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-xs ${
+                    isOwn
+                      ? 'bg-[#c4f53b]/20 text-white ring-1 ring-[#c4f53b]/40'
+                      : 'bg-black/40 text-slate-200 ring-1 ring-white/10'
+                  }`}
+                >
+                  <div className="mb-0.5 flex items-center justify-between gap-3 text-[10px] text-slate-400">
+                    <span className="font-bold text-[#c4f53b]">{m.userName}</span>
+                    <span className="tabular-nums">{formatTime(m.createdAt)}</span>
+                  </div>
+                  <p className="break-words">{m.text}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-2.5 rounded-xl bg-rose-950/60 px-3 py-2 text-xs font-medium text-rose-200 ring-1 ring-rose-500/40"
+        >
+          {error}
+        </p>
+      )}
+
+      <form onSubmit={(e) => void handleSubmit(e)} className="mt-3 space-y-1.5">
+        <div className="flex gap-2">
+          <label htmlFor="chat-input" className="sr-only">
+            Fan chat message
+          </label>
+          <input
+            id="chat-input"
+            type="text"
+            maxLength={280}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={user ? 'Cheer on your team…' : 'Sign in to chat…'}
+            className="min-w-0 flex-1 rounded-2xl bg-black/50 px-3.5 py-2 text-sm text-white placeholder-slate-500 ring-1 ring-white/10"
+          />
+          <button
+            type="submit"
+            disabled={sending}
+            className="rounded-2xl bg-[#c4f53b] px-4 py-2 text-xs font-black text-[#05070b] hover:bg-[#d5ff5c] disabled:opacity-50"
+          >
+            Send
+          </button>
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+          <span>{!user ? 'Sign in required to post' : 'AI moderated'}</span>
+          <span>{text.length}/280</span>
+        </div>
+      </form>
+    </section>
+  );
+}

@@ -106,8 +106,11 @@ export async function postChatMessage(
   });
 }
 
-export async function askMatch(matchId: string, question: string): Promise<string> {
-  const data = await requestJson<{ answer: string }>(
+export async function askMatch(
+  matchId: string,
+  question: string,
+): Promise<{ answer: string; source?: 'llm' | 'template' }> {
+  return requestJson<{ answer: string; source?: 'llm' | 'template' }>(
     `/api/matches/${encodeURIComponent(matchId)}/ask`,
     {
       method: 'POST',
@@ -115,5 +118,4 @@ export async function askMatch(matchId: string, question: string): Promise<strin
       body: JSON.stringify({ question }),
     },
   );
-  return data.answer;
 }

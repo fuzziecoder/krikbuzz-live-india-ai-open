@@ -1,0 +1,26 @@
+:root {
+  --bg-base: #121110;
+  --bg-elevated: #1a1816;
+  --bg-card: #232120;
+  --bg-card-soft: #1d1b1a;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --accent-yellow: #f2f25a;
+  --accent-yellow-hover: #eceb4a;
+  --accent-ink: #121110;
+
+  --live-red-start: #c4161c;
+  --live-red-end: #8e0f14;
+  --live-green: #22c55e;
+  --wicket-red: #ef4444;
+  --gold: #f59e0b;
+
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.6);
+  --text-muted: rgba(255, 255, 255, 0.45);
+
+  --radius-card: 28px;
+  --radius-pill: 999px;
+  --radius-chip: 14px;
+}
