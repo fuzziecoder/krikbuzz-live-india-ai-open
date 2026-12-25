@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { computeScoreboard } from '../../server/src/domain/scoreboard';
 import type {
-  Ball,
   LeaderboardEntry,
-  Scoreboard,
   WsServerMessage,
 } from '../../server/src/shared/types';
-import { fetchBalls, fetchLeaderboard, fetchMatchStats, fetchScoreboard } from './api/client';
+import { fetchLeaderboard, fetchMatchStats } from './api/client';
 import { AskPanel } from './components/AskPanel';
 import { AuthPage } from './components/AuthPage';
 import { Badge } from './components/Badge';
@@ -24,6 +21,7 @@ import { Toast } from './components/Toast';
 import { Welcome } from './components/Welcome';
 import { useAuth } from './hooks/useAuth';
 import { useMatchSocket } from './hooks/useMatchSocket';
+import { useScoreboard } from './hooks/useScoreboard';
 
 const MATCH_ID = 'demo';
 const ONBOARDED_KEY = 'krikbuzz_onboarded';
@@ -68,15 +66,21 @@ export function App() {
   const [navSection, setNavSection] = useState<NavSection>('home');
   const [centreTab, setCentreTab] = useState<CentreTab>('scorecard');
 
-  const [scoreboard, setScoreboard] = useState<Scoreboard | null>(null);
-  const [balls, setBalls] = useState<Ball[]>([]);
-  const [initialSeq, setInitialSeq] = useState(0);
-  const [readyForWs, setReadyForWs] = useState(false);
+  const {
+    scoreboard,
+    balls,
+    initialSeq,
+    readyForWs,
+    loading,
+    error: loadError,
+    inningsBreak,
+    dismissInningsBreak,
+    reload: reloadScoreboard,
+    applyLiveBall,
+    applyCommentary,
+  } = useScoreboard(MATCH_ID);
+
   const [watching, setWatching] = useState(0);
-
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
@@ -86,29 +90,9 @@ export function App() {
 
   const feedAnchorRef = useRef<HTMLDivElement>(null);
 
-  const loadInitialData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
+  const loadSecondaryData = useCallback(async () => {
     setLeaderboardLoading(true);
     setLeaderboardError(null);
-
-    try {
-      const [sb, fetchedBalls] = await Promise.all([
-        fetchScoreboard(MATCH_ID),
-        fetchBalls(MATCH_ID, 0),
-      ]);
-      setScoreboard(sb);
-      setBalls(fetchedBalls);
-      const maxSeq =
-        fetchedBalls.length > 0 ? fetchedBalls[fetchedBalls.length - 1].seq : 0;
-      setInitialSeq(maxSeq);
-      setReadyForWs(true);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Failed to load match data');
-    } finally {
-      setLoading(false);
-    }
-
     try {
       const [lb, stats] = await Promise.all([
         fetchLeaderboard(MATCH_ID),
@@ -124,32 +108,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void loadInitialData();
-  }, [loadInitialData]);
-
-  const handleBall = useCallback((ball: Ball) => {
-    setBalls((prev) => {
-      if (prev.some((b) => b.seq === ball.seq)) return prev;
-      const nextBalls = [...prev, ball].sort((a, b) => a.seq - b.seq);
-      const computed = computeScoreboard(nextBalls);
-      setScoreboard((prevSb) => {
-        if (
-          computed.innings === 2 &&
-          computed.target == null &&
-          prevSb?.innings === 2 &&
-          prevSb.target != null
-        ) {
-          return { ...computed, target: prevSb.target };
-        }
-        return computed;
-      });
-      return nextBalls;
-    });
-  }, []);
-
-  const handleCommentary = useCallback((seq: number, text: string) => {
-    setBalls((prev) => prev.map((b) => (b.seq === seq ? { ...b, commentary: text } : b)));
-  }, []);
+    void loadSecondaryData();
+  }, [loadSecondaryData]);
 
   const handleChat = useCallback((msg: ChatItem) => {
     setChatMessages((prev) => {
@@ -179,8 +139,8 @@ export function App() {
     matchId: MATCH_ID,
     initialSeq,
     enabled: readyForWs,
-    onBall: handleBall,
-    onCommentary: handleCommentary,
+    onBall: applyLiveBall,
+    onCommentary: applyCommentary,
     onChat: handleChat,
     onLeaderboard: handleLeaderboard,
     onPredictionScored: handlePredictionScored,
@@ -366,10 +326,35 @@ export function App() {
             scoreboard={scoreboard}
             loading={loading}
             error={loadError}
-            onRetry={() => void loadInitialData()}
+            onRetry={() => void reloadScoreboard()}
             onBack={() => setNavSection('home')}
             onWatchLive={handleWatchLive}
           />
+
+          {inningsBreak && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-between gap-3 rounded-[22px] bg-[#232120] p-4 ring-1 ring-[#F2F25A]/50"
+            >
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-[#F2F25A]">
+                  Innings Break
+                </div>
+                <p className="mt-0.5 text-xs text-white/85">
+                  Innings {inningsBreak.completedInnings} finished at {inningsBreak.finalScore}
+                  {inningsBreak.target != null ? ` • Target: ${inningsBreak.target}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissInningsBreak}
+                className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-white/20"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div ref={feedAnchorRef}>
             <Tabs

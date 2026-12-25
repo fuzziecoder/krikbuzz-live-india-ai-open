@@ -90,6 +90,7 @@ export interface BowlerStats {
 export interface Scoreboard {
   cycle?: number;
   innings: 1 | 2;
+  lastSeq: number;
   target?: number | null;
   runs: number;
   wickets: number;

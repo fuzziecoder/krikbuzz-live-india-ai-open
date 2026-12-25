@@ -77,6 +77,7 @@ export function computeScoreboard(balls: readonly Ball[]): Scoreboard {
     return {
       cycle: 1,
       innings: 1,
+      lastSeq: 0,
       target: null,
       runs: 0,
       wickets: 0,
@@ -194,10 +195,12 @@ export function computeScoreboard(balls: readonly Ball[]): Scoreboard {
 
   const lastOverNum = inningsBalls[inningsBalls.length - 1].over_num;
   const currentOver = inningsBalls.filter((b) => b.over_num === lastOverNum);
+  const lastSeq = inningsBalls[inningsBalls.length - 1].seq;
 
   return {
     cycle: activeCycle,
     innings: activeInnings,
+    lastSeq,
     target,
     runs: totalRuns,
     wickets: totalWickets,
