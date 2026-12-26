@@ -92,3 +92,12 @@ export function EyeIcon({ off = false, className = 'h-4 w-4' }: IconProps & { of
     </svg>
   );
 }
+
+export function MicIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6" />
+    </svg>
+  );
+}

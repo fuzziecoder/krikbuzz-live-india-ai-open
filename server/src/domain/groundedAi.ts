@@ -125,10 +125,18 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
   if (/\b(top wicket|most wickets|best bowler|leading wicket)\b/.test(q)) {
     return { type: 'top_wicket_taker' };
   }
-  if (/\b(who is bowling|who is the bowler|current bowler|bowling now|bowler right now|bowler currently)\b/.test(q)) {
+  if (
+    /\b(who is bowling|who is the bowler|current bowler|bowling now|bowler right now|bowler currently|bowler|bowling)\b/.test(
+      q,
+    )
+  ) {
     return { type: 'current_bowler' };
   }
-  if (/\b(who is batting|current batters|batting now|batters right now|who are the batters|on strike|crease)\b/.test(q)) {
+  if (
+    /\b(who is batting|current batters|batting now|batters right now|who are the batters|on strike|crease|batters|batsmen|batting)\b/.test(
+      q,
+    )
+  ) {
     return { type: 'current_batters' };
   }
   if (/\b(last ball|latest ball|previous ball|last delivery)\b/.test(q)) {
@@ -137,7 +145,11 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
   if (/\b(required|target|need to win|runs needed|balls left|how many needed)\b/.test(q)) {
     return { type: 'required_runs' };
   }
-  if (/\b(current score|what is the score|score right now|score now|score currently|total runs)\b/.test(q)) {
+  if (
+    /\b(current score|what is the score|score right now|score now|score currently|total runs|score)\b/.test(
+      q,
+    )
+  ) {
     return { type: 'current_score' };
   }
   if (/\b(run rate|crr)\b/.test(q)) {
@@ -155,7 +167,7 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
   if (/\b(boundar|fours|4s)\b/.test(q)) {
     return { type: 'boundaries_count' };
   }
-  if (/\b(wickets fallen|how many wickets|wickets lost)\b/.test(q)) {
+  if (/\b(wickets fallen|how many wickets|wickets lost|wickets)\b/.test(q)) {
     return { type: 'wickets_fallen' };
   }
   if (/\b(partnership)\b/.test(q)) {

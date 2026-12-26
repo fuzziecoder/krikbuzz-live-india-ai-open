@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: false,
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', '../client/src/**/*.test.ts'],
     env: {
       NODE_ENV: 'test',
       PORT: '3000',

@@ -125,17 +125,21 @@ export function Header({
           )}
 
           <div className="flex items-center gap-1.5">
-            <Badge variant="live" ariaLabel="Match is live">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#22c55e]" />
-              LIVE
-            </Badge>
-
             <Badge
               variant={
                 status === 'Live' ? 'live' : status === 'Reconnecting' ? 'reconnecting' : 'offline'
               }
               ariaLabel={`WebSocket connection: ${status}`}
             >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  status === 'Live'
+                    ? 'animate-pulse bg-[#22c55e]'
+                    : status === 'Reconnecting'
+                      ? 'bg-amber-400'
+                      : 'bg-rose-400'
+                }`}
+              />
               {status}
             </Badge>
           </div>
