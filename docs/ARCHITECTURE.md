@@ -1,90 +1,219 @@
-# Krikbuzz Live Architecture
+# Krikbuzz Live: Architecture
 
-## System Overview
+Live app: `https://krikbuzz-live-india-ai-open.onrender.com` · Demo match: `demo`
 
-Krikbuzz Live is a real-time cricket match centre built as a single deployable Node.js service (serving REST APIs, WebSocket streams, and the built React PWA) backed by PostgreSQL and optional Redis pub/sub.
+## 1. System overview
+
+```mermaid
+flowchart TB
+  subgraph Browser
+    UI[React UI + PWA] --> API[API client<br/>relative URLs]
+    UI --> WSC[useMatchSocket<br/>backoff, since=lastSeq, dedupe by seq]
+  end
+  subgraph Node["One Node 20 process (Render, Docker)"]
+    R[Express routes] --> S[Services] --> P[Repositories]
+    HUB[WS hub<br/>Map matchId to Set of sockets]
+    SIM[BallSimulator<br/>advisory-lock single writer]
+    CQ[CommentaryQueue<br/>runs after broadcast]
+    PS{{PubSub interface<br/>in-memory or Redis}}
+  end
+  PG[(PostgreSQL<br/>Supabase session pooler :5432)]
+  LLM[[Groq LLM]]
+  RD[(Redis, optional)]
+  API --> R
+  WSC <-->|WSS /ws?matchId&since| HUB
+  SIM -->|1. insertBall seq| PG
+  SIM -->|2. publish| PS --> HUB
+  PS <-.-> RD
+  SIM -->|3. after broadcast| CQ --> LLM
+  CQ -->|save + commentary msg| PG
+  P --> PG
+```
+
+Layers are `routes → services → repositories`. Domain logic (scoreboard, scoring, replay, moderation, grounding) is pure and unit-tested. The LLM, pub/sub and clock are injected, so tests are deterministic.
+
+## 2. Data model
+
+```mermaid
+erDiagram
+  users ||--o{ predictions : makes
+  users ||--o{ chat_messages : sends
+  matches ||--o{ balls : has
+  matches ||--|| match_seq_counters : "seq source"
+  matches ||--o{ predictions : has
+  matches ||--o{ chat_messages : has
+  matches ||--o{ ask_history : has
+  users { int id PK
+          text email UK
+          text name
+          text password_hash
+          text role "fan or admin" }
+  balls { bigint id PK
+          text match_id FK
+          int seq "UNIQUE per match"
+          int cycle
+          int innings
+          int over_num
+          int ball_in_over
+          text batter
+          text non_striker
+          text bowler
+          int runs_bat
+          int runs_extras
+          text extra_type
+          bool is_wicket
+          text commentary
+          text commentary_source "llm or template" }
+  predictions { int id PK
+          int user_id FK
+          text match_id FK
+          int innings
+          int over
+          text bucket "0-5, 6-10, 11+"
+          int points
+          timestamptz scored_at }
+  match_seq_counters { text match_id PK
+          int last_seq }
+```
+
+Key constraints: `UNIQUE(match_id, seq)`, `UNIQUE(user_id, match_id, innings, over)`, role `CHECK ('fan','admin')`, index on `(match_id, cycle, innings, seq)`.
+
+**Sequence allocation.** `insertBall` runs in one transaction: `SELECT ... FOR UPDATE` on the match's `match_seq_counters` row, increment, insert. Seq is strictly increasing and gapless per match, and never resets when the demo loops. A separate `cycle` column marks each loop, so the scoreboard reads only the latest `(cycle, innings)`.
+
+## 3. Live ball pipeline
+
+```mermaid
+sequenceDiagram
+  participant S as Simulator (lock holder)
+  participant D as Postgres
+  participant P as PubSub
+  participant H as WS hub
+  participant F as Fans
+  participant Q as Commentary queue
+  participant L as LLM
+  S->>D: BEGIN, lock counter, insert ball(seq), COMMIT
+  S->>P: publish ball
+  P->>H: ball
+  H->>F: same JSON string to every socket
+  Note over S,F: nothing below may delay the broadcast above
+  S->>Q: enqueue (after broadcast)
+  Q->>L: ball facts only, 3 s timeout
+  L-->>Q: one line or error
+  Q->>Q: validate numbers, else template
+  Q->>D: save commentary + source
+  Q->>P: commentary {seq, text}
+  P->>H: commentary update
+  S->>S: settle predictions when an over completes
+```
+
+The ball is serialised to JSON once and the same string is sent to every socket. Sockets with a large `bufferedAmount` are skipped or closed so one slow phone cannot stall the rest.
+
+## 4. Reconnect protocol
+
+```mermaid
+sequenceDiagram
+  participant C as Client (lastSeq = 15)
+  participant H as Hub
+  participant D as Postgres
+  C->>H: connect /ws?matchId=demo&since=15
+  H->>H: subscribe socket, BUFFER live messages
+  H->>D: SELECT balls WHERE seq > 15 ORDER BY seq
+  D-->>H: 16, 17, 18
+  H->>C: 16, 17, 18 in order
+  H->>C: flush buffer, skip any seq already sent
+  H->>H: switch socket to direct live mode
+  H-->>C: 19, 20, ... live
+```
+
+Subscribing before reading the database means no ball can fall in a gap. The buffer plus dedupe by `seq` means a ball arriving during replay is sent exactly once. The client dedupes by `seq` too, reconnects with exponential backoff and jitter, and always sends its last seen `seq`. A 25 s ping/pong heartbeat drops dead sockets.
+
+**Client source of truth.** Load `GET /scoreboard`, then recent balls of the current `(cycle, innings)`, then open the WebSocket with `since = highest seq`. WebSocket balls apply only if `seq > lastAppliedSeq` and the cycle matches. The scoreboard re-syncs at most once per second. The client never totals thousands of historical balls.
+
+## 5. Predictions
+
+- A fan predicts the runs bucket (`0-5`, `6-10`, `11+`) for the next over. The window opens when the current over starts and **locks when the first ball of the predicted over is bowled**. Checked on the server on every submit.
+- Duplicate returns 409 (the DB unique constraint is the source of truth). Locked returns 409. An invalid bucket or wrong over returns 400.
+- Scoring when an over completes (6 legal balls, extras included): exact bucket 10, adjacent 3, otherwise 0. Settlement is idempotent (only rows with `scored_at` null), runs in one transaction, and runs after the ball broadcast, then emits `prediction_scored` and `leaderboard`.
+
+## 6. AI data grounding
 
 ```mermaid
 flowchart LR
-  subgraph Client["React Client (Vite + PWA)"]
-    UI["ScoreCard · BallFeed · Predict · Chat · Ask"]
-    WSClient["useMatchSocket (backoff + since + dedupe)"]
-  end
-  subgraph Server["Node 20 · Express · ws"]
-    Routes["REST Routes (zod validation)"]
-    Services["Services (Auth, Matches, Predictions, Chat, Ask, Simulator)"]
-    Repos["Repositories (pg parameterised SQL)"]
-    Hub["WsHub (serialize-once fan-out)"]
-    Queue["CommentaryQueue (async post-broadcast)"]
-  end
-  PG[(PostgreSQL)]
-  Redis[(Redis Pub/Sub)]
-  Groq[[Groq LLM]]
-
-  UI -->|HTTPS| Routes --> Services --> Repos --> PG
-  WSClient <-->|WSS /ws| Hub
-  Services -->|broadcastBall| Hub
-  Hub <-->|match:id| Redis
-  Services -->|enqueue| Queue --> Groq
-  Queue -->|commentary| Hub
+  Q[Question] --> N[Normalise<br/>lowercase, strip punctuation]
+  N --> R{Rule router}
+  R -->|match| I[Whitelisted intent]
+  R -->|no match| LC[LLM classifier<br/>strict JSON, intent only]
+  LC --> V{In whitelist?}
+  V -->|no| X[Refuse]
+  V -->|yes| I
+  I --> F[Compute facts<br/>SQL + computeScoreboard<br/>current innings only]
+  F --> T[Template or LLM told to use ONLY facts]
+  T --> C{Every number in the answer<br/>appears in the facts?}
+  C -->|yes| A[Answer + badge]
+  C -->|no| TA[Template answer]
+  X --> RF["I don't have enough verified match data to answer that question."]
 ```
 
-## Monorepo Layout
+Whitelist: `top_scorer`, `top_wicket_taker`, `current_score`, `run_rate`, `last_over`, `last_ball`, `boundaries_count`, `sixes_count`, `extras_count`, `wickets_fallen`, `current_bowler`, `current_batters`, `batter_stats`, `bowler_stats`, `partnership`, `required_runs`, `players`, `all_rounder`. The LLM only classifies a question or phrases facts that were already computed. It never supplies a statistic. Questions about the future, predictions, opinions or other matches are refused.
 
-- `/server`: Express HTTP API, WebSocket hub (`ws`), ball simulator, grounded AI, PostgreSQL migrations (`001`–`007`).
-- `/client`: Mobile-first React + TypeScript + Tailwind SPA/PWA with Web Speech voice Ask and offline cached scorecard.
-- `/scripts`: `loadtest.ts` (50-client WS latency/dedupe check), `two-instances.ts` (G1 Redis pub/sub proof), `dbcheck.ts` (DB diagnostics).
-- `/docs`: Architecture notes (`ARCHITECTURE.md`).
+**Commentary.** The prompt contains one ball's data and the score after it. The output must be a single line and every number in it must exist in the input, otherwise a deterministic template is used. The feed labels each line **AI** or **Auto**, and `GET /api/ai/status` exposes call and fallback counters. To fit free-tier LLM limits, the LLM is called for fours, sixes, wickets, extras and every 5th ball; every other ball gets the template, so every ball still has one line.
 
-## Layered Backend Design
+## 7. Chat and moderation
 
-Strict one-way dependency flow:
+Chat requires auth. A sliding window allows 5 messages per 10 s per user (429 with `Retry-After`). Moderation runs a local blocklist with leetspeak and spacing normalisation, then an LLM classifier returning strict JSON. Abuse returns 422 and nothing is stored or broadcast. If the LLM fails, the local result is used and the failure is logged. Text is trimmed, capped at 280 characters and escaped on render.
 
-1. **Routes** (`server/src/routes/`): Parse and validate request params/query/body with `zod`, enforce auth/role middleware, delegate to services, and map errors to `{"error":{"code","message"}}`.
-2. **Services** (`server/src/services/`): Orchestrate transactions, pub/sub broadcasts, rate limiting, and LLM calls with injected dependencies (`Pool`, `LlmClient`, `PubSub`, clock, RNG).
-3. **Repositories** (`server/src/repositories/`): Parameterised `pg` SQL queries only.
-4. **Domain** (`server/src/domain/`): Pure TypeScript functions (`computeScoreboard`, `scorePrediction`, `routeQuestionIntent`, `verifyGroundedNumbers`, simulator state transitions) with zero Express, DB, or logger imports.
+## 8. Security
 
-## Database Schema & Migrations
+bcrypt cost 12; JWT HS256, 7 days; the role is never read from signup input and the admin is seeded from environment variables; zod validation on every input; parameterised SQL only; helmet with `script-src 'self'`; rate limits on auth and chat; secrets only in environment variables; database failures return `503 DATABASE_UNAVAILABLE` with the stack logged server-side.
 
-Plain SQL migrations in `server/src/db/migrations/` run automatically on boot and are tracked in `migrations`:
+## 9. Scaling to multiple instances (G1)
 
-- `001_init.sql`: `users` (role check `fan` / `admin`), `matches`, `balls` (`UNIQUE(match_id, seq)`), `predictions` (`UNIQUE(user_id, match_id, innings, over)`), `chat_messages`, `match_seq_counters`.
-- `002`–`006`: Cycle tracking (`balls.cycle`), composite index `(match_id, cycle, innings, seq)`, and `balls.commentary_source` (`'llm' | 'template'`).
-- `007_ask_history.sql`: `ask_history` indexed by `(match_id, session_id, created_at)` for caller thread persistence.
+```mermaid
+flowchart LR
+  subgraph A["Instance A (holds simulator lock)"]
+    SA[Simulator] --> PA[PubSub] --> HA[Hub A]
+  end
+  subgraph B["Instance B"]
+    PB[PubSub] --> HB[Hub B]
+  end
+  PG[(Postgres<br/>advisory lock + balls)]
+  RD[(Redis channel match:demo)]
+  SA -->|insert| PG
+  PA -->|PUBLISH| RD
+  RD -->|SUBSCRIBE| PB
+  RD -->|SUBSCRIBE| PA
+  HA --> FA((Fans on A))
+  HB --> FB((Fans on B))
+```
 
-Sequence numbers (`seq`) are allocated atomically inside a transaction via `SELECT next_seq FROM match_seq_counters WHERE match_id = $1 FOR UPDATE`, ensuring strict monotonic ordering without gaps under concurrency. A daily prune job (run by the advisory-lock holder) deletes balls older than 24 hours while retaining at least the latest 3 cycles, and prunes `chat_messages` and `ask_history` older than 7 days.
+A Postgres session-level advisory lock picks the one instance that simulates, which is why the Supabase **session** pooler (port 5432) is required. With `REDIS_URL` set, each instance subscribes to `match:<id>` and fans out to its own sockets. Replay reads Postgres, so a fan on instance B still recovers balls produced by instance A. **Status:** Done — verified via `npm run test:g1 --prefix server` (2 instances on `:3001` & `:3002`, 25 WS clients each, 14 settled balls, 0 missed, 0 duplicates). The live service runs one instance with in-memory pub/sub unless `REDIS_URL` is configured.
 
-## Real-Time Ball Streaming & Reconnect Protocol
+## 10. What breaks first at 100,000 fans
 
-1. **Persist first, broadcast immediately**: `BallSimulator` inserts the ball into PostgreSQL, then calls `wsHub.broadcastBall(ball)`. JSON serialization happens once per broadcast, and slow sockets (`bufferedAmount > 256 KB`) are terminated.
-2. **Gap-free reconnect (`server/src/ws/reconnectReplay.ts`)**:
-   - **(a)** Register the socket in `buffering` mode and subscribe to the match room before querying the DB.
-   - **(b)** Fetch missed balls (`seq > since`) from PostgreSQL and send them in ascending `seq` order.
-   - **(c)** Flush the live buffer, skipping any `seq <= lastSentSeq` so live balls that arrived during DB replay are never duplicated.
-   - **(d)** Switch the socket to `live` mode.
-3. **Heartbeat**: 25-second WebSocket `ping`/`pong` drops dead connections.
+| Order | Bottleneck | Why | Fix |
+|---|---|---|---|
+| 1 | Sockets per Node process | File descriptors and per-connection memory. One process handles tens of thousands, not 100k. | Horizontal scale behind a load balancer, raise `ulimit -n`, disable `perMessageDeflate` |
+| 2 | Fan-out CPU | Every ball is written to every local socket. Serialising once avoids 100k `JSON.stringify` calls, but the writes remain. | Serialise once (done), shard fans across N instances |
+| 3 | Cross-instance delivery | Every instance must see every ball | Redis pub/sub: one publish, N subscribers (G1) |
+| 4 | Reconnect storms | 100k clients reconnect and replay from Postgres at once | Cap replay size and fall back to a snapshot, jittered backoff (done), cache the last N balls in memory or Redis, CDN-cache `balls?since` |
+| 5 | Database writes | Ball writes are trivial (1 per 2.5 s). Chat and prediction settlement are the real amplification. | Batch chat inserts, queue settlement, async persistence through a stream |
+| 6 | Slow consumers | One slow phone grows its send buffer | Skip or close on large `bufferedAmount` (done), send a snapshot on resync |
+| 7 | LLM limits | Free-tier quotas, and chat moderation scales with chat volume | Key-event-only calls (done), queue with concurrency and timeouts (done), cache classifications, local moderation first |
+| 8 | `/scoreboard` herd | 100k clients re-syncing | Cache per `lastSeq` for 1 s at the edge, re-sync only on gaps |
 
-## Concurrency & Scaling (Advisory Locks & PubSub)
+## 11. Trade-offs
 
-- **Single-writer simulator**: `BallSimulator` checks out one dedicated `pg` client and acquires a session-level Postgres advisory lock (`pg_try_advisory_lock`). On Supabase, this requires the **Session pooler** on port `5432` (startup exits if port `6543` transaction pooler is detected). If the lock client drops, the simulator pauses, re-acquires with backoff, and resumes from the latest stored `(cycle, innings)`.
-- **Multi-instance Pub/Sub (`server/src/pubsub/pubsub.ts`)**: Behind the `PubSub` interface, `InMemoryPubSub` handles single-node deployments while `RedisPubSub` (`ioredis`, TLS via `rediss://`) fans out across instances on `match:<id>`. Each published envelope includes `instanceId`: the publishing instance fans out locally immediately and ignores its own Redis echo, while other instances deliver to their local sockets. If Redis is unavailable, `RedisPubSub` logs a warning, continues serving local sockets in memory, and automatically resubscribes on `ready`. Concurrent room subscriptions in `WsHub` share a single in-flight promise per `matchId` to prevent duplicate handler registration.
+- **One service for API, WebSocket and client:** one live link and no CORS, but they scale together.
+- **Plain SQL migrations, no ORM:** fewer moving parts and easy to explain, but more manual SQL.
+- **Postgres as the replay source:** simple and consistent, but replay load grows during reconnect storms.
+- **Advisory-lock single writer:** no duplicate simulators, but it needs session-level locks.
+- **Deterministic fallbacks everywhere:** AI failure never breaks the feed, but some lines read as templates (labelled Auto).
+- **Pruning old balls:** keeps the free database small; `seq` never resets, so `since` still works.
+- **Migrated off a free database that hit its quota** and added a clean 503 path for database outages.
 
-## AI Grounding Strategy
+## 12. Measurements
 
-- **Commentary (`CommentaryQueue`)**: Triggered only after the ball broadcast, limited to fours, sixes, wickets, extras, and every 5th ball when at least one WebSocket client is connected. Prompt includes only the ball and current-innings scoreboard JSON. Outputs must be single-line, within length bounds, and every number in the response must appear in the input facts; otherwise a deterministic template is used.
-- **Ask the match (`AskService` + `groundedAi.ts`)**: Questions are normalized and routed to a fixed whitelist (`top_scorer`, `top_wicket_taker`, `current_bowler`, `current_batters`, `current_score`, `run_rate`, `last_over`, `last_ball`, `required_runs`, `boundaries_count`, `sixes_count`, `extras_count`, `wickets_fallen`, `batter_stats`, `bowler_stats`, `partnership`, `players`, `all_rounder`). Rule-based matching runs first; LLM classification is used only as a fallback and validated against the whitelist. Answers are verified so every number exists in the computed DB facts; out-of-scope questions return `"I don't have enough verified match data to answer that question."`
-
-## Trade-offs & What Breaks First at 100,000 Fans
-
-1. **Per-node socket & file-descriptor limits**: A single Node process cannot comfortably hold 100k concurrent TLS WebSockets. **Mitigation**: Terminate TLS at a load balancer / edge proxy and horizontally scale stateless WebSocket gateway nodes behind Redis Pub/Sub (or a managed fan-out layer).
-2. **Serialize-once broadcast & backpressure**: `WsHub` already serializes JSON once per ball and drops sockets exceeding `256 KB` bufferedAmount so one slow mobile client cannot stall the event loop for everyone else.
-3. **Reconnect thundering herd / DB read amplification**: If 100k fans reconnect simultaneously after a brief outage, 100k `SELECT ... FROM balls WHERE seq > since` queries will overwhelm Postgres. **Mitigation**: Serve a CDN/Redis-cached **snapshot** endpoint (current scoreboard + last 60 balls) for catch-up instead of hitting Postgres per socket.
-4. **DB write amplification on over settlement**: Scoring thousands of predictions in one transaction at the end of each over adds lock contention. **Mitigation**: Batch/chunk updates or move settlement to an async worker queue.
-5. **LLM rate limits**: Calling Groq per user question at 100k fans would exhaust API quotas immediately. **Mitigation**: Rule-based intent routing handles common questions with zero LLM calls, and identical `(matchId, seq, intent)` answers can be cached in Redis.
-
-## Security & Error Handling
-
-- Passwords hashed with `bcrypt` (cost 12); JWTs signed with HS256 (7-day expiry); signup always assigns `fan` role regardless of request body.
-- Rate limits on auth routes and fan chat (sliding window 5 messages / 10 s -> `429` with `Retry-After`), plus local leetspeak/blocklist + LLM moderation (`422`).
-- `helmet` security headers (CSP `script-src 'self'`), `zod` input validation, parameterised SQL only, and centralized JSON error responses `{"error":{"code","message"}}` (returning `503` on transient DB failures).
+| Check | Command | Result |
+|---|---|---|
+| Unit and contract tests | `npm test` | 61 passed across 14 files (including `ballsRepository.pg.test.ts` on Postgres 16) |
+| Two instances over Redis | `npm run test:g1 --prefix server` | 2 instances (`:3001`, `:3002`), 25 WS clients each, 14 settled balls, 0 missed, 0 duplicates (`:3001` p50=1 ms / p95=2 ms / max=3 ms; `:3002` cross-region Upstash p50=1454 ms / p95=4334 ms / max=4335 ms) |
