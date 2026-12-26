@@ -91,5 +91,9 @@ describe('fan chat endpoint', () => {
       text: 'llm_timeout_trigger Go India!',
     });
     expect(histRes.body.messages[4].text).toBe('Great shot #5!');
+
+    const unknownRes = await request(app).get('/api/matches/unknown-match/chat?limit=50');
+    expect(unknownRes.status).toBe(404);
+    expect(unknownRes.body.error.code).toBe('MATCH_NOT_FOUND');
   });
 });

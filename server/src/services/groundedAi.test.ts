@@ -300,5 +300,11 @@ describe('grounded AI commentary and ask-the-match', () => {
     expect(histRes.status).toBe(200);
     expect(histRes.body.history).toHaveLength(8);
     expect(histRes.body.history[0].question).toBe('who is the bowler now?');
+
+    const unknownHist = await request(app)
+      .get('/api/matches/unknown-match/ask/history?limit=30')
+      .set('X-Session-Id', 'sess-abc');
+    expect(unknownHist.status).toBe(404);
+    expect(unknownHist.body.error.code).toBe('MATCH_NOT_FOUND');
   });
 });

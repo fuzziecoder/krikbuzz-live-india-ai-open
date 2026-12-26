@@ -29,7 +29,7 @@ export function buildPoolConfig(connectionString: string, max = config.DB_POOL_M
     ssl: isLocal ? undefined : { rejectUnauthorized: false },
     max,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 25_000,
   };
 }
 
