@@ -67,6 +67,7 @@ async function start() {
     matchId: 'demo',
     intervalMs: config.BALL_INTERVAL_MS,
     onBall,
+    retryWhenLocked: true,
   });
   simulators.set('demo', demoSimulator);
   await demoSimulator.start();

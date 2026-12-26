@@ -23,6 +23,7 @@ export interface BallSimulatorOptions {
   insertBallFn?: typeof insertBall;
   onBall?: (ball: Ball) => void | Promise<void>;
   reconnectBaseDelayMs?: number;
+  retryWhenLocked?: boolean;
 }
 
 export class BallSimulator {
@@ -34,6 +35,7 @@ export class BallSimulator {
   private readonly insertBallFn: typeof insertBall;
   private readonly onBall?: (ball: Ball) => void | Promise<void>;
   private readonly reconnectBaseDelayMs: number;
+  private readonly retryWhenLocked: boolean;
 
   private state: SimulatorState | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -54,6 +56,7 @@ export class BallSimulator {
     this.insertBallFn = options.insertBallFn ?? insertBall;
     this.onBall = options.onBall;
     this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? DEFAULT_RECONNECT_BASE_MS;
+    this.retryWhenLocked = options.retryWhenLocked ?? false;
   }
 
   public isRunning(): boolean {
@@ -81,6 +84,10 @@ export class BallSimulator {
 
     const acquired = await this.acquireLockClient();
     if (!acquired) {
+      if (this.retryWhenLocked) {
+        this.running = true;
+        this.scheduleReconnect(Math.max(this.reconnectBaseDelayMs, 5000));
+      }
       return false;
     }
 
