@@ -1,0 +1,23 @@
+{
+  "name": "Krikbuzz Live",
+  "short_name": "Krikbuzz",
+  "description": "Real-time cricket scoreboard, ball-by-ball feed, over predictions, and fan chat.",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#121110",
+  "background_color": "#121110",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%23121110'/%3E%3Ccircle cx='96' cy='96' r='58' fill='%23C4161C'/%3E%3Cpath d='M62 126 L126 62' stroke='%23F2F25A' stroke-width='12' stroke-linecap='round'/%3E%3Ccircle cx='126' cy='62' r='10' fill='%23F2F25A'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

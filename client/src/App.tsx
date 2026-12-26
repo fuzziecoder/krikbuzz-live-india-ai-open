@@ -66,6 +66,8 @@ export function App() {
     loading,
     error: loadError,
     inningsBreak,
+    isOffline,
+    lastKnownAt,
     dismissInningsBreak,
     reload: reloadScoreboard,
     applyLiveBall,
@@ -275,6 +277,22 @@ export function App() {
             <h1 className="hidden text-[22px] font-bold tracking-tight text-white lg:block">
               Live Action
             </h1>
+          )}
+
+          {isOffline && scoreboard && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[20px] border border-amber-400/40 bg-amber-950/50 px-4 py-2.5 text-xs font-semibold text-amber-100"
+            >
+              Offline: showing last known score from{' '}
+              {lastKnownAt
+                ? new Date(lastKnownAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : 'cache'}
+            </div>
           )}
 
           <ScoreCard
