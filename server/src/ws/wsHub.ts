@@ -21,6 +21,7 @@ export class WsHub {
   private readonly pubsub: PubSub;
   private readonly rooms = new Map<string, Set<ClientEntry>>();
   private readonly unsubscribers = new Map<string, () => Promise<void>>();
+  private readonly subscribing = new Map<string, Promise<() => Promise<void>>>();
   private wss: WebSocketServer | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -150,10 +151,24 @@ export class WsHub {
     });
 
     if (!this.unsubscribers.has(matchId)) {
-      const unsub = await this.pubsub.subscribe(matchId, (payload) => {
-        this.fanOutToLocalSockets(matchId, payload);
-      });
-      this.unsubscribers.set(matchId, unsub);
+      let pending = this.subscribing.get(matchId);
+      if (!pending) {
+        pending = this.pubsub
+          .subscribe(matchId, (payload) => {
+            this.fanOutToLocalSockets(matchId, payload);
+          })
+          .then((unsub) => {
+            this.unsubscribers.set(matchId, unsub);
+            this.subscribing.delete(matchId);
+            return unsub;
+          })
+          .catch((err) => {
+            this.subscribing.delete(matchId);
+            throw err;
+          });
+        this.subscribing.set(matchId, pending);
+      }
+      await pending;
     }
 
     await attachSocketWithReplay({

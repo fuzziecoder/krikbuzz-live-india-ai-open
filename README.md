@@ -123,7 +123,7 @@ All errors use `{ "error": { "code": "...", "message": "..." } }`.
 | M5 | Fan chat, rate limit, AI moderation | Not started |
 | M6 | AI commentary and "Ask the match" | Not started |
 | M7 | Responsive UI, states, accessibility | Not started |
-| G1 | Two instances with Redis pub/sub | Not started |
+| G1 | Two instances with Redis pub/sub | Done (`npm run test:g1 --prefix server`: 2 instances, 25 WS clients each, 0 missed, 0 duplicates) |
 | G2 | AI innings summary | Not started |
 | Bonus | PWA offline scorecard, wicket notifications, voice Ask | Not started |
 

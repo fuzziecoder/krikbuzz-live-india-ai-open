@@ -7,7 +7,8 @@
     "build": "tsc && node -e \"require('node:fs').cpSync('src/db/migrations', 'dist/db/migrations', { recursive: true })\"",
     "start": "node dist/server.js",
     "test": "vitest run",
-    "dbcheck": "tsx ../scripts/dbcheck.ts"
+    "dbcheck": "tsx ../scripts/dbcheck.ts",
+    "test:g1": "tsx ../scripts/two-instances.ts"
   },
   "dependencies": {
     "@types/jsonwebtoken": "^9.0.10",

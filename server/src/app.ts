@@ -10,6 +10,7 @@ import { pool as defaultPool } from './db/pool';
 import { AppError, errorHandler } from './errors';
 import { logger } from './logger';
 import { createOptionalAuth, createRequireAuth, requireRole } from './middleware/auth';
+import { InMemoryPubSub, type PubSub } from './pubsub/pubsub';
 import { findMatchById } from './repositories/matchesRepository';
 import { createAiRouter } from './routes/ai';
 import { createAskRouter } from './routes/ask';
@@ -40,6 +41,7 @@ export interface AppDeps {
   broadcaster?: ChatBroadcaster;
   getWatchingCount?: (matchId: string) => number;
   aiStatus?: AiStatusTracker;
+  pubsub?: PubSub;
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -49,6 +51,7 @@ export function createApp(deps: AppDeps = {}) {
   const simulators = deps.simulators ?? new Map<string, BallSimulator>();
   const effectiveProvider = isPlaceholderApiKey(config.LLM_API_KEY) ? 'none' : config.LLM_PROVIDER;
   const aiStatus = deps.aiStatus ?? new AiStatusTracker(effectiveProvider);
+  const pubsub = deps.pubsub ?? new InMemoryPubSub();
   const llmClient =
     deps.llmClient ??
     createLlmClient(config.LLM_API_KEY, config.LLM_PROVIDER, config.LLM_MODEL_COMMENTARY);
@@ -94,6 +97,9 @@ export function createApp(deps: AppDeps = {}) {
 
   // API routes
   app.use('/api', healthRouter);
+  app.get('/api/pubsub/status', (_req, res) => {
+    res.status(200).json(pubsub.getStatus());
+  });
   app.use('/api', createAuthRouter(authService, deps.authRateLimiter));
   app.use(
     '/api',

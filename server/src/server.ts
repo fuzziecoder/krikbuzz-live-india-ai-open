@@ -59,6 +59,7 @@ async function start() {
     broadcaster: wsHub,
     getWatchingCount: (matchId) => wsHub.getClientCount(matchId),
     aiStatus,
+    pubsub,
   });
 
   const demoSimulator = new BallSimulator({
