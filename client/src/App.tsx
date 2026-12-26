@@ -7,11 +7,10 @@ import type {
 import { fetchAiStatus, fetchLeaderboard, fetchMatchStats } from './api/client';
 import { AskPanel } from './components/AskPanel';
 import { AuthPage } from './components/AuthPage';
-import { Badge } from './components/Badge';
 import { BallFeed } from './components/BallFeed';
 import { BottomNav, type NavSection } from './components/BottomNav';
 import { Chat } from './components/Chat';
-import { GridIcon } from './components/Icons';
+import { Header } from './components/Header';
 import { Leaderboard } from './components/Leaderboard';
 import { ComingSoonSection, MatchCard } from './components/MatchCard';
 import { PredictionPanel, type PredictionHistoryItem } from './components/PredictionPanel';
@@ -35,14 +34,6 @@ const CENTRE_TABS: readonly TabOption<CentreTab>[] = [
   { id: 'feed', label: 'Match Feed' },
   { id: 'summary', label: 'Highlights' },
 ];
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || 'KB';
-}
 
 export function App() {
   const {
@@ -201,78 +192,27 @@ export function App() {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#121110]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            {user ? (
-              <div className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#F2F25A] text-xs font-black text-[#121110]"
-                >
-                  {getInitials(user.name || user.email)}
-                </span>
-                <span className="hidden text-xs font-bold text-white sm:inline">
-                  {user.name || user.email}
-                </span>
-                <span className="rounded-full bg-[#232120] px-2.5 py-1 text-[11px] font-bold tabular-nums text-[#F2F25A] ring-1 ring-white/[0.06]">
-                  {userPoints} pts
-                </span>
-              </div>
-            ) : (
-              <span className="text-base font-bold tracking-tight text-white">
-                Krikbuzz <span className="text-[#F2F25A]">Live</span>
-              </span>
-            )}
-
-            <Badge
-              variant={
-                status === 'Live' ? 'live' : status === 'Reconnecting' ? 'reconnecting' : 'offline'
-              }
-              ariaLabel={`WebSocket connection: ${status}`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  status === 'Live'
-                    ? 'animate-pulse bg-[#22c55e]'
-                    : status === 'Reconnecting'
-                      ? 'bg-amber-400'
-                      : 'bg-rose-400'
-                }`}
-              />
-              {status}
-            </Badge>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {user ? (
-              <button
-                type="button"
-                onClick={logout}
-                className="btn-press rounded-full bg-[#232120] px-3 py-1.5 text-xs font-bold text-white/80 ring-1 ring-white/[0.06] hover:text-white"
-              >
-                Sign out
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={openAuth}
-                className="btn-press rounded-full bg-[#F2F25A] px-3.5 py-1.5 text-xs font-bold text-[#121110] hover:bg-[#ECEB4A]"
-              >
-                Sign in
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => openMatchCentre('scorecard')}
-              aria-label="Open Match Centre"
-              className="btn-press hidden h-8 w-8 items-center justify-center rounded-full bg-[#232120] text-white/80 ring-1 ring-white/[0.06] hover:text-white lg:inline-flex"
-            >
-              <GridIcon className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </header>
+      <Header
+        user={user}
+        userPoints={userPoints}
+        status={status}
+        aiStatus={aiStatus}
+        onGoHome={() => setNavSection('home')}
+        onNavigate={(section) => {
+          if (section === 'live') {
+            openMatchCentre('scorecard');
+          } else {
+            setNavSection(section);
+          }
+        }}
+        onRefreshAiStatus={async () => {
+          const fresh = await fetchAiStatus().catch(() => null);
+          if (fresh) setAiStatus(fresh);
+          return fresh;
+        }}
+        onOpenAuth={openAuth}
+        onLogout={logout}
+      />
 
       <main
         id="main-content"

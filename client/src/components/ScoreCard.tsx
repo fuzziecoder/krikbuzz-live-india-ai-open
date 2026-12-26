@@ -1,5 +1,5 @@
 import type { Scoreboard } from '../../../server/src/shared/types';
-import { BackArrowIcon, GridIcon, PlayIcon } from './Icons';
+import { BackArrowIcon, PlayIcon } from './Icons';
 import { OverChips } from './OverChips';
 import { Skeleton } from './Skeleton';
 import { TeamBadge } from './TeamBadge';
@@ -121,12 +121,6 @@ export function ScoreCard({
                 Watch Live
               </button>
             )}
-            <span
-              aria-hidden="true"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white/80 ring-1 ring-white/15"
-            >
-              <GridIcon className="h-4 w-4" />
-            </span>
           </div>
         </div>
       </div>
