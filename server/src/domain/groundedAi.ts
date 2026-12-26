@@ -133,7 +133,7 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
     return { type: 'current_bowler' };
   }
   if (
-    /\b(who is batting|current batters|batting now|batters right now|who are the batters|on strike|crease|batters|batsmen|batting)\b/.test(
+    /\b(who is batting|current batters|batting now|batters right now|who are the batters|on strike|crease|batters|batter|batsmen|batsman|batting)\b/.test(
       q,
     )
   ) {
@@ -164,10 +164,10 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
   if (/\b(extras|wides|no balls|noballs|byes)\b/.test(q)) {
     return { type: 'extras_count' };
   }
-  if (/\b(boundar|fours|4s)\b/.test(q)) {
+  if (/\b(boundary|boundaries|fours|4s)\b/.test(q)) {
     return { type: 'boundaries_count' };
   }
-  if (/\b(wickets fallen|how many wickets|wickets lost|wickets)\b/.test(q)) {
+  if (/\b(wickets fallen|how many wickets|wickets lost|wickets|wicket)\b/.test(q)) {
     return { type: 'wickets_fallen' };
   }
   if (/\b(partnership)\b/.test(q)) {

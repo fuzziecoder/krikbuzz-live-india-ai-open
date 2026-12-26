@@ -249,6 +249,13 @@ describe('grounded AI commentary and ask-the-match', () => {
     expect(qShortBowler.status).toBe(200);
     expect(qShortBowler.body.answer).toContain('Mitchell Starc');
 
+    const qBoundaries = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'How many boundaries?' });
+    expect(qBoundaries.status).toBe(200);
+    expect(qBoundaries.body.answer).toContain('1 six');
+
     const qBatters = await request(app)
       .post('/api/matches/demo/ask')
       .set('X-Session-Id', 'sess-abc')
@@ -305,7 +312,7 @@ describe('grounded AI commentary and ask-the-match', () => {
       .get('/api/matches/demo/ask/history?limit=30')
       .set('X-Session-Id', 'sess-abc');
     expect(histRes.status).toBe(200);
-    expect(histRes.body.history).toHaveLength(9);
+    expect(histRes.body.history).toHaveLength(10);
     expect(histRes.body.history[0].question).toBe('who is the bowler now?');
 
     const unknownHist = await request(app)

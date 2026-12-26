@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AiStatus,
   LeaderboardEntry,
+  PredictionBucket,
   WsServerMessage,
 } from '../../server/src/shared/types';
 import { fetchAiStatus, fetchLeaderboard, fetchMatchStats } from './api/client';
@@ -34,6 +35,20 @@ const CENTRE_TABS: readonly TabOption<CentreTab>[] = [
   { id: 'feed', label: 'Match Feed' },
   { id: 'summary', label: 'Highlights' },
 ];
+
+function scorePredictionClient(bucket: PredictionBucket, actualRuns: number): number {
+  const actualBucket: PredictionBucket =
+    actualRuns <= 5 ? '0-5' : actualRuns <= 10 ? '6-10' : '11+';
+  if (bucket === actualBucket) return 10;
+  if (
+    (bucket === '0-5' && actualBucket === '6-10') ||
+    (bucket === '6-10' && (actualBucket === '0-5' || actualBucket === '11+')) ||
+    (bucket === '11+' && actualBucket === '6-10')
+  ) {
+    return 3;
+  }
+  return 0;
+}
 
 export function App() {
   const {
@@ -135,6 +150,13 @@ export function App() {
 
   const handlePredictionScored = useCallback(
     (msg: Extract<WsServerMessage, { type: 'prediction_scored' }>) => {
+      setPredictionHistory((prev) =>
+        prev.map((item) =>
+          item.innings === msg.innings && item.over === msg.over
+            ? { ...item, points: scorePredictionClient(item.bucket, msg.actualRuns) }
+            : item,
+        ),
+      );
       setToast({
         message: `Over ${msg.over} (Inn ${msg.innings}) settled: ${msg.actualRuns} runs.`,
         variant: 'info',
