@@ -106,6 +106,7 @@ npm test                       # unit, contract, and PG integration tests
 npm run dbcheck --prefix server
 npx --prefix server tsx scripts/loadtest.ts      # 50 WebSocket clients
 npm run test:g1 --prefix server                  # two instances over Redis
+ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run verify:live --prefix server  # verify deployed app
 ```
 
 > Running a local server against the production database takes the simulator lock and freezes the live demo. Always use a separate dev database.

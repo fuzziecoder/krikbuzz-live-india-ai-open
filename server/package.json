@@ -8,7 +8,8 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "dbcheck": "tsx ../scripts/dbcheck.ts",
-    "test:g1": "tsx ../scripts/two-instances.ts"
+    "test:g1": "tsx ../scripts/two-instances.ts",
+    "verify:live": "tsx ../scripts/verify-live.ts"
   },
   "dependencies": {
     "@types/jsonwebtoken": "^9.0.10",
