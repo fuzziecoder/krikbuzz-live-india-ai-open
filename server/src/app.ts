@@ -9,7 +9,7 @@ import { config } from './config';
 import { pool as defaultPool } from './db/pool';
 import { AppError, errorHandler } from './errors';
 import { logger } from './logger';
-import { createRequireAuth, requireRole } from './middleware/auth';
+import { createOptionalAuth, createRequireAuth, requireRole } from './middleware/auth';
 import { findMatchById } from './repositories/matchesRepository';
 import { createAiRouter } from './routes/ai';
 import { createAskRouter } from './routes/ask';
@@ -64,6 +64,7 @@ export function createApp(deps: AppDeps = {}) {
   );
   const askService = createAskService(dbPool, llmClient, config.LLM_MODEL_ASK, aiStatus);
   const requireAuth = createRequireAuth(authService);
+  const optionalAuth = createOptionalAuth(authService);
 
   const ensureSimulatorRunning = async (matchId: string) => {
     const match = await findMatchById(dbPool, matchId);
@@ -104,7 +105,7 @@ export function createApp(deps: AppDeps = {}) {
   );
   app.use('/api', createPredictionsRouter(predictionsService, requireAuth));
   app.use('/api', createChatRouter(chatService, requireAuth, deps.chatRateLimiter));
-  app.use('/api', createAskRouter(askService));
+  app.use('/api', createAskRouter(askService, optionalAuth));
   app.use('/api', createAiRouter(aiStatus));
 
   // Admin health check helper route

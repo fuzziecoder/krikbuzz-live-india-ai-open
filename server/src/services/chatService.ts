@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { checkLocalModeration } from '../domain/moderation';
 import { AppError } from '../errors';
 import { logger } from '../logger';
-import { insertChatMessage } from '../repositories/chatRepository';
+import { getRecentChatMessages, insertChatMessage } from '../repositories/chatRepository';
 import { findMatchById } from '../repositories/matchesRepository';
 import type { WsServerMessage } from '../shared/types';
 import type { LlmClient } from './llmClient';
@@ -90,6 +90,14 @@ export function createChatService(
       }
 
       return chatEvent;
+    },
+
+    async getRecentMessages(matchId: string, limit: number) {
+      const match = await findMatchById(pool, matchId);
+      if (!match) {
+        throw new AppError(404, 'MATCH_NOT_FOUND', `Match '${matchId}' not found`);
+      }
+      return getRecentChatMessages(pool, matchId, limit);
     },
   };
 }

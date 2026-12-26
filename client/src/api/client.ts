@@ -2,11 +2,40 @@ import type {
   AiStatus,
   AuthResponse,
   Ball,
+  CommentarySource,
   LeaderboardEntry,
   Prediction,
   PredictionBucket,
   Scoreboard,
+  WsServerMessage,
 } from '../../../server/src/shared/types';
+
+export type ChatItem = Extract<WsServerMessage, { type: 'chat' }>;
+
+export interface AskHistoryItem {
+  id: number;
+  question: string;
+  answer: string;
+  source: CommentarySource;
+  created_at: string;
+}
+
+const SESSION_KEY = 'krikbuzz_session_id';
+
+export function getSessionId(): string {
+  try {
+    const existing = localStorage.getItem(SESSION_KEY);
+    if (existing) return existing;
+    const created =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `sess_${Math.random().toString(36).slice(2)}_${Date.now()}`;
+    localStorage.setItem(SESSION_KEY, created);
+    return created;
+  } catch {
+    return 'anon';
+  }
+}
 
 export class ApiError extends Error {
   public readonly status: number;
@@ -107,6 +136,13 @@ export async function submitPrediction(
   return data.prediction;
 }
 
+export async function fetchChatHistory(matchId: string, limit = 50): Promise<ChatItem[]> {
+  const data = await requestJson<{ messages: ChatItem[] }>(
+    `/api/matches/${encodeURIComponent(matchId)}/chat?limit=${limit}`,
+  );
+  return data.messages;
+}
+
 export async function postChatMessage(
   matchId: string,
   token: string,
@@ -122,13 +158,39 @@ export async function postChatMessage(
 export async function askMatch(
   matchId: string,
   question: string,
-): Promise<{ answer: string; source?: 'llm' | 'template' }> {
-  return requestJson<{ answer: string; source?: 'llm' | 'template' }>(
+  token?: string | null,
+): Promise<{ answer: string; source?: CommentarySource }> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Session-Id': getSessionId(),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return requestJson<{ answer: string; source?: CommentarySource }>(
     `/api/matches/${encodeURIComponent(matchId)}/ask`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ question }),
     },
   );
+}
+
+export async function fetchAskHistory(
+  matchId: string,
+  token?: string | null,
+  limit = 30,
+): Promise<AskHistoryItem[]> {
+  const headers: Record<string, string> = {
+    'X-Session-Id': getSessionId(),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const data = await requestJson<{ history: AskHistoryItem[] }>(
+    `/api/matches/${encodeURIComponent(matchId)}/ask/history?limit=${limit}`,
+    { headers },
+  );
+  return data.history;
 }

@@ -10,7 +10,13 @@ export type AskIntent =
   | { type: 'current_score' }
   | { type: 'run_rate' }
   | { type: 'last_over' }
+  | { type: 'last_ball' }
+  | { type: 'current_bowler' }
+  | { type: 'current_batters' }
+  | { type: 'required_runs' }
   | { type: 'boundaries_count' }
+  | { type: 'sixes_count' }
+  | { type: 'extras_count' }
   | { type: 'wickets_fallen' }
   | { type: 'batter_stats'; name: string }
   | { type: 'bowler_stats'; name: string }
@@ -23,7 +29,13 @@ export const ALLOWED_INTENT_TYPES = [
   'current_score',
   'run_rate',
   'last_over',
+  'last_ball',
+  'current_bowler',
+  'current_batters',
+  'required_runs',
   'boundaries_count',
+  'sixes_count',
+  'extras_count',
   'wickets_fallen',
   'batter_stats',
   'bowler_stats',
@@ -31,15 +43,10 @@ export const ALLOWED_INTENT_TYPES = [
   'unsupported',
 ] as const;
 
-/** Extracts all numeric tokens (integers and decimals) from a string. */
 export function extractNumbers(text: string): string[] {
   return text.match(/\d+(?:\.\d+)?/g) ?? [];
 }
 
-/**
- * Verifies every numeric token in `candidate` appears in the serialized `facts` object
- * (comparing both raw token and normalized numeric value so "12.0" matches "12").
- */
 export function verifyGroundedNumbers(candidate: string, facts: unknown): boolean {
   const factsText = JSON.stringify(facts);
   const factTokens = new Set(extractNumbers(factsText));
@@ -86,17 +93,29 @@ export function validateCommentaryOutput(
   return verifyGroundedNumbers(trimmed, facts);
 }
 
-/** Rule-based intent router; returns 'unsupported' for out-of-scope or ambiguous questions. */
-export function routeQuestionIntent(
-  question: string,
-  board: Scoreboard,
-): AskIntent {
-  const q = question.toLowerCase();
+export function normalizeQuestion(question: string): string {
+  return question
+    .toLowerCase()
+    .replace(/\bwho['’]?s\b/g, 'who is')
+    .replace(/\bwhos\b/g, 'who is')
+    .replace(/\bwhat['’]?s\b/g, 'what is')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-  // Reject future, prediction, opinion, or career-average questions immediately.
-  if (
-    /\b(will win|who wins|predict|favorite|favourite|average|career|odi|test match|ipl|dhoni)\b/.test(q)
-  ) {
+export function isExplicitlyUnsupportedQuestion(question: string): boolean {
+  const q = normalizeQuestion(question);
+  return /\b(will win|who wins|predict|favorite|favourite|average|career|odi|test match|ipl|dhoni|weather|forecast|rain|pitch report)\b/.test(
+    q,
+  );
+}
+
+/** Rule-based intent router; returns 'unsupported' for out-of-scope or ambiguous questions. */
+export function routeQuestionIntent(question: string, board: Scoreboard): AskIntent {
+  const q = normalizeQuestion(question);
+
+  if (isExplicitlyUnsupportedQuestion(q)) {
     return { type: 'unsupported' };
   }
 
@@ -106,7 +125,19 @@ export function routeQuestionIntent(
   if (/\b(top wicket|most wickets|best bowler|leading wicket)\b/.test(q)) {
     return { type: 'top_wicket_taker' };
   }
-  if (/\b(current score|what is the score|score right now|total runs)\b/.test(q)) {
+  if (/\b(who is bowling|who is the bowler|current bowler|bowling now|bowler right now|bowler currently)\b/.test(q)) {
+    return { type: 'current_bowler' };
+  }
+  if (/\b(who is batting|current batters|batting now|batters right now|who are the batters|on strike|crease)\b/.test(q)) {
+    return { type: 'current_batters' };
+  }
+  if (/\b(last ball|latest ball|previous ball|last delivery)\b/.test(q)) {
+    return { type: 'last_ball' };
+  }
+  if (/\b(required|target|need to win|runs needed|balls left|how many needed)\b/.test(q)) {
+    return { type: 'required_runs' };
+  }
+  if (/\b(current score|what is the score|score right now|score now|score currently|total runs)\b/.test(q)) {
     return { type: 'current_score' };
   }
   if (/\b(run rate|crr)\b/.test(q)) {
@@ -115,7 +146,13 @@ export function routeQuestionIntent(
   if (/\b(last over|current over|this over)\b/.test(q)) {
     return { type: 'last_over' };
   }
-  if (/\b(boundar|fours|sixes|4s|6s)\b/.test(q)) {
+  if (/\b(how many sixes|sixes|6s)\b/.test(q) && !/\b(fours|4s|boundar)\b/.test(q)) {
+    return { type: 'sixes_count' };
+  }
+  if (/\b(extras|wides|no balls|noballs|byes)\b/.test(q)) {
+    return { type: 'extras_count' };
+  }
+  if (/\b(boundar|fours|4s)\b/.test(q)) {
     return { type: 'boundaries_count' };
   }
   if (/\b(wickets fallen|how many wickets|wickets lost)\b/.test(q)) {
@@ -145,12 +182,14 @@ export function routeQuestionIntent(
 export function computeFactsAndTemplateAnswer(
   intent: AskIntent,
   balls: readonly Ball[],
+  innings1Balls: readonly Ball[] = [],
 ): { facts: Record<string, unknown>; templateAnswer: string } | null {
   if (intent.type === 'unsupported') {
     return null;
   }
 
-  const board = computeScoreboard(balls);
+  const board = computeScoreboard([...innings1Balls, ...balls]);
+  const latestBall = balls.length > 0 ? balls[balls.length - 1] : null;
 
   switch (intent.type) {
     case 'top_scorer': {
@@ -163,15 +202,80 @@ export function computeFactsAndTemplateAnswer(
     }
     case 'top_wicket_taker': {
       if (board.bowlers.length === 0) return null;
-      const top = [...board.bowlers].sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)[0];
+      const top = [...board.bowlers].sort(
+        (a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded,
+      )[0];
       return {
-        facts: { name: top.name, wickets: top.wickets, runsConceded: top.runsConceded, overs: top.overs },
+        facts: {
+          name: top.name,
+          wickets: top.wickets,
+          runsConceded: top.runsConceded,
+          overs: top.overs,
+        },
         templateAnswer: `${top.name} leads the bowling in the current innings with ${top.wickets} wickets for ${top.runsConceded} runs in ${top.overs} overs.`,
+      };
+    }
+    case 'current_bowler': {
+      if (!latestBall) return null;
+      const bowler = board.bowlers.find((b) => b.name === latestBall.bowler);
+      if (!bowler) return null;
+      return {
+        facts: { ...bowler },
+        templateAnswer: `${bowler.name} is currently bowling in the current innings: ${bowler.wickets} wickets for ${bowler.runsConceded} runs in ${bowler.overs} overs.`,
+      };
+    }
+    case 'current_batters': {
+      const notOut = board.batters.filter((b) => !b.out).slice(-2);
+      if (notOut.length === 0) return null;
+      const summary = notOut.map((b) => `${b.name} ${b.runs}(${b.ballsFaced})`).join(' and ');
+      return {
+        facts: { batters: notOut.map((b) => ({ name: b.name, runs: b.runs, ballsFaced: b.ballsFaced })) },
+        templateAnswer: `Currently batting in the current innings: ${summary}.`,
+      };
+    }
+    case 'last_ball': {
+      if (!latestBall) return null;
+      const text = buildDeterministicCommentary(latestBall, board);
+      return {
+        facts: {
+          over_num: latestBall.over_num,
+          ball_in_over: latestBall.ball_in_over,
+          batter: latestBall.batter,
+          bowler: latestBall.bowler,
+          runs_bat: latestBall.runs_bat,
+          runs_extras: latestBall.runs_extras,
+          runs: board.runs,
+          wickets: board.wickets,
+          overs: board.overs,
+        },
+        templateAnswer: `Last ball (${latestBall.over_num}.${latestBall.ball_in_over}): ${text}`,
+      };
+    }
+    case 'required_runs': {
+      if (board.innings === 1 || board.target == null) {
+        return {
+          facts: { innings: 1 },
+          templateAnswer: 'No target yet, the first innings is in progress.',
+        };
+      }
+      const targetScore = board.target + 1;
+      const runsNeeded = Math.max(0, targetScore - board.runs);
+      const ballsLeft = Math.max(0, 120 - board.legalBalls);
+      const rrr =
+        ballsLeft > 0 ? Math.round((runsNeeded / (ballsLeft / 6)) * 100) / 100 : 0;
+      return {
+        facts: { target: targetScore, runsNeeded, ballsLeft, requiredRate: rrr },
+        templateAnswer: `Chasing ${targetScore}, ${runsNeeded} runs needed from ${ballsLeft} balls (RRR ${rrr}) in the current innings.`,
       };
     }
     case 'current_score': {
       return {
-        facts: { innings: board.innings, runs: board.runs, wickets: board.wickets, overs: board.overs },
+        facts: {
+          innings: board.innings,
+          runs: board.runs,
+          wickets: board.wickets,
+          overs: board.overs,
+        },
         templateAnswer: `Innings ${board.innings} score in the current innings is ${board.runs}/${board.wickets} in ${board.overs} overs.`,
       };
     }
@@ -196,6 +300,21 @@ export function computeFactsAndTemplateAnswer(
       return {
         facts: { fours, sixes, totalBoundaries: fours + sixes },
         templateAnswer: `There have been ${fours} fours and ${sixes} sixes (${fours + sixes} boundaries total) in the current innings.`,
+      };
+    }
+    case 'sixes_count': {
+      const sixes = board.batters.reduce((s, b) => s + b.sixes, 0);
+      return {
+        facts: { sixes },
+        templateAnswer: `There have been ${sixes} sixes in the current innings.`,
+      };
+    }
+    case 'extras_count': {
+      const batRuns = board.batters.reduce((s, b) => s + b.runs, 0);
+      const extras = Math.max(0, board.runs - batRuns);
+      return {
+        facts: { extras },
+        templateAnswer: `There have been ${extras} extras conceded in the current innings.`,
       };
     }
     case 'wickets_fallen': {

@@ -29,11 +29,22 @@ export function createInMemoryPool(): Pool {
     message: string;
     created_at: string;
   }> = [];
+  const askHistory: Array<{
+    id: number;
+    match_id: string;
+    user_id: number | null;
+    session_id: string;
+    question: string;
+    answer: string;
+    source: 'llm' | 'template';
+    created_at: string;
+  }> = [];
   const advisoryLocks = new Set<string>();
   let nextBallId = 1;
   let nextUserId = 1;
   let nextPredictionId = 1;
   let nextChatId = 1;
+  let nextAskId = 1;
 
   // Per-match async mutex queue to model FOR UPDATE row locks.
   const matchLocks = new Map<string, Promise<void>>();
@@ -387,6 +398,66 @@ export function createInMemoryPool(): Pool {
       };
       chatMessages.push(row);
       return { rows: [row], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (/FROM chat_messages c JOIN users u/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const limit = Number(params[1]);
+      const rows = chatMessages
+        .filter((c) => c.match_id === matchId)
+        .slice(-limit)
+        .map((c) => {
+          const u = users.find((usr) => usr.id === c.user_id);
+          return {
+            id: c.id,
+            match_id: c.match_id,
+            user_id: c.user_id,
+            user_name: u?.name || u?.email || `User ${c.user_id}`,
+            message: c.message,
+            created_at: c.created_at,
+          };
+        });
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
+    }
+
+    if (/^INSERT INTO ask_history /i.test(normalized)) {
+      const [match_id, user_id, session_id, question, answer, source] = params as [
+        string,
+        number | null,
+        string,
+        string,
+        string,
+        'llm' | 'template',
+      ];
+      const row = {
+        id: nextAskId++,
+        match_id,
+        user_id,
+        session_id,
+        question,
+        answer,
+        source,
+        created_at: new Date().toISOString(),
+      };
+      askHistory.push(row);
+      return { rows: [row], rowCount: 1 } as unknown as QueryResult;
+    }
+
+    if (/FROM ask_history WHERE match_id = \$1/i.test(normalized)) {
+      const matchId = String(params[0]);
+      const hasUser = params.length === 4;
+      const userId = hasUser ? Number(params[1]) : null;
+      const sessionId = String(hasUser ? params[2] : params[1]);
+      const limit = Number(hasUser ? params[3] : params[2]);
+
+      const rows = askHistory
+        .filter((a) => {
+          if (a.match_id !== matchId) return false;
+          if (userId !== null) return a.user_id === userId || a.session_id === sessionId;
+          return a.session_id === sessionId;
+        })
+        .slice(-limit);
+      return { rows, rowCount: rows.length } as unknown as QueryResult;
     }
 
     throw new Error(`Unsupported query in inMemoryPg: ${normalized}`);

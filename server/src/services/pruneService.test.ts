@@ -70,6 +70,9 @@ describe('pruneOldData', () => {
           prunedChatCount += 1;
           return { rows: [], rowCount: prunedChatCount === 1 ? 1 : 0 };
         }
+        if (/DELETE FROM ask_history/i.test(norm)) {
+          return { rows: [], rowCount: 0 };
+        }
         if (/FROM balls WHERE match_id = \$1 AND seq > \$2/i.test(norm)) {
           const since = Number(params[1]);
           const rows = allBalls.filter((b) => !prunedBallIds.has(b.id!) && b.seq > since);

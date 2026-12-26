@@ -11,6 +11,10 @@ const chatBodySchema = z.object({
   text: z.string().trim().min(1).max(280),
 });
 
+const chatQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export function createChatRouter(
   chatService: ChatService,
   requireAuth: RequestHandler,
@@ -21,6 +25,17 @@ export function createChatRouter(
   }),
 ): Router {
   const router = Router();
+
+  router.get('/matches/:id/chat', async (req, res, next) => {
+    try {
+      const { id } = matchIdParamSchema.parse(req.params);
+      const { limit } = chatQuerySchema.parse(req.query);
+      const messages = await chatService.getRecentMessages(id, limit);
+      res.status(200).json({ messages });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.post('/matches/:id/chat', requireAuth, rateLimiter, async (req, res, next) => {
     try {

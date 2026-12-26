@@ -203,4 +203,102 @@ describe('grounded AI commentary and ask-the-match', () => {
     expect(askRes.body.answer).toContain('in the current innings');
     expect(askRes.body.answer).not.toContain('8');
   });
+
+  it('supports new Ask intents, LLM intent classification, hallucinated intent rejection, and ask history round trip', async () => {
+    const pool = createInMemoryPool();
+
+    await insertBall(pool, 'demo', {
+      cycle: 1, innings: 1, over_num: 0, ball_in_over: 1,
+      batter: 'Rohit Sharma', non_striker: 'Shubman Gill', bowler: 'Mitchell Starc',
+      runs_bat: 6, runs_extras: 0, extra_type: null, is_wicket: false, wicket_kind: null, dismissed_batter: null, commentary: null,
+    });
+    await insertBall(pool, 'demo', {
+      cycle: 1, innings: 1, over_num: 0, ball_in_over: 2,
+      batter: 'Rohit Sharma', non_striker: 'Shubman Gill', bowler: 'Mitchell Starc',
+      runs_bat: 0, runs_extras: 1, extra_type: 'wide', is_wicket: false, wicket_kind: null, dismissed_batter: null, commentary: null,
+    });
+
+    const classifierLlm: LlmClient = {
+      generateText: async (prompt) => {
+        if (prompt.includes('Classify the cricket question')) {
+          if (prompt.includes('hallucinated_intent_q')) {
+            return '{"intent":"invented_magic_intent"}';
+          }
+          if (prompt.includes('who has the ball in hand')) {
+            return '{"intent":"current_bowler"}';
+          }
+          return '{"intent":"unsupported"}';
+        }
+        throw new Error('force template answer');
+      },
+    };
+
+    const app = createApp({ pool, jwtSecret: TEST_SECRET, llmClient: classifierLlm });
+
+    const qBowler = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'who is the bowler now?' });
+    expect(qBowler.status).toBe(200);
+    expect(qBowler.body.answer).toContain('Mitchell Starc');
+
+    const qBatters = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'who is batting right now?' });
+    expect(qBatters.status).toBe(200);
+    expect(qBatters.body.answer).toContain('Rohit Sharma');
+
+    const qLastBall = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'what happened on the last ball?' });
+    expect(qLastBall.status).toBe(200);
+    expect(qLastBall.body.answer).toContain('wide');
+
+    const qReq = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'what is the required runs?' });
+    expect(qReq.status).toBe(200);
+    expect(qReq.body.answer).toBe('No target yet, the first innings is in progress.');
+
+    const qSixes = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'how many sixes?' });
+    expect(qSixes.status).toBe(200);
+    expect(qSixes.body.answer).toContain('1 sixes');
+
+    const qExtras = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'how many extras?' });
+    expect(qExtras.status).toBe(200);
+    expect(qExtras.body.answer).toContain('1 extras');
+
+    // LLM-classified question
+    const qLlm = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'who has the ball in hand' });
+    expect(qLlm.status).toBe(200);
+    expect(qLlm.body.answer).toContain('Mitchell Starc');
+
+    // Hallucinated intent rejected
+    const qBadIntent = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'hallucinated_intent_q' });
+    expect(qBadIntent.status).toBe(200);
+    expect(qBadIntent.body.answer).toBe(UNSUPPORTED_REFUSAL);
+
+    // Ask history round trip
+    const histRes = await request(app)
+      .get('/api/matches/demo/ask/history?limit=30')
+      .set('X-Session-Id', 'sess-abc');
+    expect(histRes.status).toBe(200);
+    expect(histRes.body.history).toHaveLength(8);
+    expect(histRes.body.history[0].question).toBe('who is the bowler now?');
+  });
 });

@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AuthUser, WsServerMessage } from '../../../server/src/shared/types';
-import { ApiError, postChatMessage } from '../api/client';
+import { ApiError, fetchChatHistory, postChatMessage } from '../api/client';
+import { Skeleton } from './Skeleton';
 
 type ChatItem = Extract<WsServerMessage, { type: 'chat' }>;
 
@@ -9,6 +10,7 @@ interface ChatProps {
   token: string | null;
   user: AuthUser | null;
   messages: ChatItem[];
+  onHydrateHistory?: (history: ChatItem[]) => void;
   onRequireAuth: () => void;
   onUnauthorized?: () => void;
 }
@@ -24,12 +26,39 @@ export function Chat({
   token,
   user,
   messages,
+  onHydrateHistory,
   onRequireAuth,
   onUnauthorized,
 }: ChatProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const history = await fetchChatHistory(matchId, 50);
+      onHydrateHistory?.(history);
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : 'Failed to load chat history');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [matchId, onHydrateHistory]);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [messages.length, historyLoading]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -75,12 +104,28 @@ export function Chat({
         <span className="text-[11px] text-slate-400">5 msgs / 10s</span>
       </div>
 
-      {messages.length === 0 ? (
+      {historyLoading && messages.length === 0 ? (
+        <div className="space-y-2" aria-busy="true">
+          <Skeleton className="h-10 w-3/4" />
+          <Skeleton className="h-10 w-2/3" />
+        </div>
+      ) : historyError && messages.length === 0 ? (
+        <div className="rounded-2xl bg-rose-950/40 p-3 text-xs text-rose-200 ring-1 ring-rose-500/30">
+          <p>{historyError}</p>
+          <button
+            type="button"
+            onClick={() => void loadHistory()}
+            className="mt-2 rounded-full bg-rose-500/25 px-3 py-1 text-[11px] font-bold hover:bg-rose-500/35"
+          >
+            Retry
+          </button>
+        </div>
+      ) : messages.length === 0 ? (
         <p className="rounded-2xl bg-black/30 p-4 text-center text-xs text-slate-400">
           No chat messages yet. Start the conversation!
         </p>
       ) : (
-        <ul className="max-h-60 space-y-2 overflow-y-auto pr-1">
+        <ul ref={listRef} className="max-h-60 space-y-2 overflow-y-auto pr-1">
           {messages.map((m) => {
             const isOwn = user?.id === m.userId;
             return (

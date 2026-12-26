@@ -81,5 +81,15 @@ describe('fan chat endpoint', () => {
       .send({ text: 'Message 6' });
     expect(limited.status).toBe(429);
     expect(limited.headers['retry-after']).toBeDefined();
+
+    // Public GET /api/matches/:id/chat returns stored messages oldest to newest
+    const histRes = await request(app).get('/api/matches/demo/chat?limit=50');
+    expect(histRes.status).toBe(200);
+    expect(histRes.body.messages).toHaveLength(5);
+    expect(histRes.body.messages[0]).toMatchObject({
+      userName: 'Chatter2',
+      text: 'llm_timeout_trigger Go India!',
+    });
+    expect(histRes.body.messages[4].text).toBe('Great shot #5!');
   });
 });

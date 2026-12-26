@@ -122,6 +122,17 @@ export function App() {
     });
   }, []);
 
+  const handleHydrateChat = useCallback((history: ChatItem[]) => {
+    setChatMessages((prev) => {
+      const byId = new Map<number, ChatItem>();
+      for (const item of history) byId.set(item.id, item);
+      for (const item of prev) byId.set(item.id, item);
+      return Array.from(byId.values())
+        .sort((a, b) => a.id - b.id)
+        .slice(-60);
+    });
+  }, []);
+
   const handleLeaderboard = useCallback(
     (msg: Extract<WsServerMessage, { type: 'leaderboard' }>) => {
       setLeaderboard(msg.entries);
@@ -391,7 +402,7 @@ export function App() {
             </h1>
           )}
           <div className={navSection === 'chat' ? 'hidden lg:block' : 'block'}>
-            <AskPanel matchId={MATCH_ID} />
+            <AskPanel matchId={MATCH_ID} token={token} />
           </div>
           <div className={navSection === 'ask' ? 'hidden lg:block' : 'block'}>
             <Chat
@@ -399,6 +410,7 @@ export function App() {
               token={token}
               user={user}
               messages={chatMessages}
+              onHydrateHistory={handleHydrateChat}
               onRequireAuth={openAuth}
               onUnauthorized={handleUnauthorized}
             />

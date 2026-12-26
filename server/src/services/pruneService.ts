@@ -7,11 +7,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface PruneResult {
   deletedBalls: number;
   deletedChats: number;
+  deletedAskHistory: number;
 }
 
 /**
- * Deletes balls older than 24h (always preserving the latest 3 cycles per match)
- * and chat_messages older than 7 days, in batches of 5000 without resetting seq.
+ * Deletes balls older than 24h (always preserving the latest 3 cycles per match),
+ * chat_messages older than 7 days, and ask_history older than 7 days,
+ * in batches of 5000 without resetting seq.
  */
 export async function pruneOldData(
   pool: Pool,
@@ -19,6 +21,7 @@ export async function pruneOldData(
 ): Promise<PruneResult> {
   let deletedBalls = 0;
   let deletedChats = 0;
+  let deletedAskHistory = 0;
 
   while (true) {
     const res = await pool.query(
@@ -61,7 +64,24 @@ export async function pruneOldData(
     if (count < batchSize) break;
   }
 
-  return { deletedBalls, deletedChats };
+  while (true) {
+    const res = await pool.query(
+      `WITH target AS (
+         SELECT id
+         FROM ask_history
+         WHERE created_at < NOW() - INTERVAL '7 days'
+         LIMIT $1
+       )
+       DELETE FROM ask_history
+       WHERE id IN (SELECT id FROM target)`,
+      [batchSize],
+    );
+    const count = res.rowCount ?? 0;
+    deletedAskHistory += count;
+    if (count < batchSize) break;
+  }
+
+  return { deletedBalls, deletedChats, deletedAskHistory };
 }
 
 export function startDailyPruneJob(

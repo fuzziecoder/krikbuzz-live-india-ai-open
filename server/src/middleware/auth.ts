@@ -34,6 +34,23 @@ export function createRequireAuth(authService: AuthService) {
   };
 }
 
+export function createOptionalAuth(authService: AuthService) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const token = header.slice('Bearer '.length).trim();
+      if (token) {
+        try {
+          req.user = authService.verifyToken(token);
+        } catch {
+          // Ignore invalid token on optional-auth routes
+        }
+      }
+    }
+    next();
+  };
+}
+
 export function requireRole(role: UserRole) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) {
