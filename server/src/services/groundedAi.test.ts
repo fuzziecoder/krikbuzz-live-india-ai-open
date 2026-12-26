@@ -256,6 +256,28 @@ describe('grounded AI commentary and ask-the-match', () => {
     expect(qBoundaries.status).toBe(200);
     expect(qBoundaries.body.answer).toContain('1 six');
 
+    const qTopScore = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'top score' });
+    expect(qTopScore.status).toBe(200);
+    expect(qTopScore.body.answer).toContain('Rohit Sharma');
+
+    const qPlayers = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'players' });
+    expect(qPlayers.status).toBe(200);
+    expect(qPlayers.body.answer).toContain('Rohit Sharma');
+    expect(qPlayers.body.answer).toContain('Mitchell Starc');
+
+    const qAllRounder = await request(app)
+      .post('/api/matches/demo/ask')
+      .set('X-Session-Id', 'sess-abc')
+      .send({ question: 'all rounder' });
+    expect(qAllRounder.status).toBe(200);
+    expect(qAllRounder.body.answer).toContain('Rohit Sharma');
+
     const qBatters = await request(app)
       .post('/api/matches/demo/ask')
       .set('X-Session-Id', 'sess-abc')
@@ -312,7 +334,7 @@ describe('grounded AI commentary and ask-the-match', () => {
       .get('/api/matches/demo/ask/history?limit=30')
       .set('X-Session-Id', 'sess-abc');
     expect(histRes.status).toBe(200);
-    expect(histRes.body.history).toHaveLength(10);
+    expect(histRes.body.history).toHaveLength(13);
     expect(histRes.body.history[0].question).toBe('who is the bowler now?');
 
     const unknownHist = await request(app)

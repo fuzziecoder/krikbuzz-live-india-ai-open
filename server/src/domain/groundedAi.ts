@@ -21,6 +21,8 @@ export type AskIntent =
   | { type: 'batter_stats'; name: string }
   | { type: 'bowler_stats'; name: string }
   | { type: 'partnership' }
+  | { type: 'players' }
+  | { type: 'all_rounder' }
   | { type: 'unsupported' };
 
 export const ALLOWED_INTENT_TYPES = [
@@ -40,6 +42,8 @@ export const ALLOWED_INTENT_TYPES = [
   'batter_stats',
   'bowler_stats',
   'partnership',
+  'players',
+  'all_rounder',
   'unsupported',
 ] as const;
 
@@ -119,7 +123,7 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
     return { type: 'unsupported' };
   }
 
-  if (/\b(top scorer|highest scorer|most runs)\b/.test(q)) {
+  if (/\b(top scorer|top score|highest scorer|highest score|most runs)\b/.test(q)) {
     return { type: 'top_scorer' };
   }
   if (/\b(top wicket|most wickets|best bowler|leading wicket)\b/.test(q)) {
@@ -172,6 +176,12 @@ export function routeQuestionIntent(question: string, board: Scoreboard): AskInt
   }
   if (/\b(partnership)\b/.test(q)) {
     return { type: 'partnership' };
+  }
+  if (/\b(all rounder|allrounder|all rouner|allround)\b/.test(q)) {
+    return { type: 'all_rounder' };
+  }
+  if (/\b(players|playing|squad|lineup)\b/.test(q)) {
+    return { type: 'players' };
   }
 
   for (const batter of board.batters) {
@@ -332,7 +342,7 @@ export function computeFactsAndTemplateAnswer(
     case 'wickets_fallen': {
       return {
         facts: { wickets: board.wickets, overs: board.overs },
-        templateAnswer: `${board.wickets} wickets have fallen in the current innings (${board.overs} overs).`,
+        templateAnswer: `${board.wickets} ${board.wickets === 1 ? 'wicket has' : 'wickets have'} fallen in the current innings (${board.overs} overs).`,
       };
     }
     case 'batter_stats': {
@@ -359,6 +369,43 @@ export function computeFactsAndTemplateAnswer(
       return {
         facts: { batters: names, combinedRuns: combined },
         templateAnswer: `Current batters ${names.join(' and ')} have ${combined} combined runs in the current innings.`,
+      };
+    }
+    case 'players': {
+      if (board.batters.length === 0 && board.bowlers.length === 0) return null;
+      const batterNames = board.batters.map((b) => b.name);
+      const bowlerNames = board.bowlers.map((b) => b.name);
+      return {
+        facts: { batters: batterNames, bowlers: bowlerNames },
+        templateAnswer: `Players in the current innings — Batters: ${batterNames.join(', ') || 'none'}. Bowlers: ${bowlerNames.join(', ') || 'none'}.`,
+      };
+    }
+    case 'all_rounder': {
+      if (board.batters.length === 0 && board.bowlers.length === 0) return null;
+      const both = board.batters
+        .map((bat) => {
+          const bowl = board.bowlers.find((b) => b.name === bat.name);
+          return bowl ? { name: bat.name, runs: bat.runs, wickets: bowl.wickets } : null;
+        })
+        .filter((x): x is { name: string; runs: number; wickets: number } => x !== null);
+      if (both.length > 0) {
+        const best = [...both].sort((a, b) => b.runs + b.wickets * 20 - (a.runs + a.wickets * 20))[0];
+        return {
+          facts: { ...best },
+          templateAnswer: `${best.name} has contributed with both bat and ball in the current innings: ${best.runs} runs and ${best.wickets} wickets.`,
+        };
+      }
+      const topBat = [...board.batters].sort((a, b) => b.runs - a.runs)[0];
+      const topBowl = [...board.bowlers].sort((a, b) => b.wickets - a.wickets)[0];
+      if (!topBat || !topBowl) return null;
+      return {
+        facts: {
+          topBatter: topBat.name,
+          runs: topBat.runs,
+          topBowler: topBowl.name,
+          wickets: topBowl.wickets,
+        },
+        templateAnswer: `No player has both batted and bowled in the current innings; ${topBat.name} leads with ${topBat.runs} runs and ${topBowl.name} leads with ${topBowl.wickets} wickets.`,
       };
     }
   }
