@@ -55,6 +55,7 @@ export function useScoreboard(matchId: string) {
   }, []);
 
   const lastAppliedSeqRef = useRef(0);
+  const lastBallAtRef = useRef(Date.now());
   const scoreboardRef = useRef<Scoreboard | null>(null);
   const resyncTimerRef = useRef<number | null>(null);
 
@@ -62,23 +63,36 @@ export function useScoreboard(matchId: string) {
     try {
       const fresh = await fetchScoreboard(matchId);
       const prev = scoreboardRef.current;
+      const cycleOrInningsChanged =
+        prev !== null &&
+        (prev.innings !== fresh.innings || (prev.cycle ?? 1) !== (fresh.cycle ?? 1));
 
-      // Detect innings or cycle transition and show an Innings break card
-      if (
-        prev &&
-        (prev.innings !== fresh.innings || (prev.cycle ?? 1) !== (fresh.cycle ?? 1))
-      ) {
+      if (cycleOrInningsChanged && prev) {
         setInningsBreak({
           completedInnings: prev.innings,
           finalScore: `${prev.runs}/${prev.wickets} (${prev.overs})`,
           target: fresh.innings === 2 && fresh.target != null ? fresh.target + 1 : null,
         });
-        // Reset ball feed to only the new innings' balls
+        // Replace local state with the new cycle/innings balls
         const freshBalls = await fetchBalls(matchId, Math.max(0, fresh.lastSeq - 60));
-        const scoped = freshBalls.filter(
-          (b) => (b.cycle ?? 1) === (fresh.cycle ?? 1) && b.innings === fresh.innings,
-        );
+        const scoped = freshBalls
+          .filter((b) => (b.cycle ?? 1) === (fresh.cycle ?? 1) && b.innings === fresh.innings)
+          .sort((a, b) => a.seq - b.seq);
         setBalls(scoped);
+      } else if (fresh.lastSeq > lastAppliedSeqRef.current + 1) {
+        // Server moved ahead by >1 ball: catch up missed balls in order
+        const missed = await fetchBalls(matchId, lastAppliedSeqRef.current);
+        const scoped = missed
+          .filter((b) => (b.cycle ?? 1) === (fresh.cycle ?? 1) && b.innings === fresh.innings)
+          .sort((a, b) => a.seq - b.seq);
+        if (scoped.length > 0) {
+          setBalls((prevBalls) => {
+            const bySeq = new Map<number, Ball>();
+            for (const b of prevBalls) bySeq.set(b.seq, b);
+            for (const b of scoped) bySeq.set(b.seq, b);
+            return Array.from(bySeq.values()).sort((a, b) => a.seq - b.seq);
+          });
+        }
       }
 
       scoreboardRef.current = fresh;
@@ -90,6 +104,7 @@ export function useScoreboard(matchId: string) {
       }
       if (fresh.lastSeq > lastAppliedSeqRef.current) {
         lastAppliedSeqRef.current = fresh.lastSeq;
+        lastBallAtRef.current = Date.now();
       }
     } catch {
       // Keep last good scoreboard on screen if resync fails
@@ -133,6 +148,7 @@ export function useScoreboard(matchId: string) {
           : 0,
       );
       lastAppliedSeqRef.current = highestSeq;
+      lastBallAtRef.current = Date.now();
       setInitialSeq(highestSeq);
       // Step 3: Open WebSocket from highest loaded seq
       setReadyForWs(true);
@@ -152,12 +168,34 @@ export function useScoreboard(matchId: string) {
     };
   }, [loadInitial]);
 
+  useEffect(() => {
+    if (!readyForWs) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastBallAtRef.current >= 10_000) {
+        if (import.meta.env.DEV) {
+          console.debug('[scoreboard] no ball for 10s, resyncing from /scoreboard');
+        }
+        void syncScoreboard();
+      }
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [readyForWs, syncScoreboard]);
+
   const applyLiveBall = useCallback(
     (ball: Ball) => {
       if (ball.seq <= lastAppliedSeqRef.current) {
+        if (import.meta.env.DEV) {
+          console.debug('[ws] ball ignored', {
+            seq: ball.seq,
+            cycle: ball.cycle,
+            innings: ball.innings,
+            reason: 'seq <= lastAppliedSeq',
+          });
+        }
         return;
       }
       lastAppliedSeqRef.current = ball.seq;
+      lastBallAtRef.current = Date.now();
       scheduleResync();
 
       const active = scoreboardRef.current;
@@ -165,8 +203,23 @@ export function useScoreboard(matchId: string) {
         active &&
         ((ball.cycle ?? 1) !== (active.cycle ?? 1) || ball.innings !== active.innings)
       ) {
-        // Ignore balls from a new cycle/innings until server /scoreboard confirms the transition
+        if (import.meta.env.DEV) {
+          console.debug('[ws] ball ignored (resyncing scoreboard)', {
+            seq: ball.seq,
+            cycle: ball.cycle,
+            innings: ball.innings,
+            reason: 'cycle/innings mismatch',
+          });
+        }
         return;
+      }
+
+      if (import.meta.env.DEV) {
+        console.debug('[ws] ball applied', {
+          seq: ball.seq,
+          cycle: ball.cycle,
+          innings: ball.innings,
+        });
       }
 
       setBalls((prev) => {

@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ball, WsServerMessage } from '../../../server/src/shared/types';
+import {
+  createMatchSocketController,
+  type ConnectionStatus,
+  type MatchSocketController,
+} from '../utils/matchSocketClient';
 
-export type ConnectionStatus = 'Live' | 'Reconnecting' | 'Offline';
+export type { ConnectionStatus };
 
 export interface UseMatchSocketOptions {
   matchId: string;
@@ -14,21 +19,18 @@ export interface UseMatchSocketOptions {
   onPredictionScored: (msg: Extract<WsServerMessage, { type: 'prediction_scored' }>) => void;
 }
 
-const MIN_BACKOFF_MS = 1000;
-const MAX_BACKOFF_MS = 15_000;
-
 export function useMatchSocket(options: UseMatchSocketOptions): ConnectionStatus {
   const [status, setStatus] = useState<ConnectionStatus>('Offline');
 
-  const lastSeqRef = useRef(options.initialSeq);
-  const seenSeqsRef = useRef(new Set<number>());
+  const controllerRef = useRef<MatchSocketController | null>(null);
+  const initialSeqRef = useRef(options.initialSeq);
+  initialSeqRef.current = options.initialSeq;
+
   const callbacksRef = useRef(options);
   callbacksRef.current = options;
 
   useEffect(() => {
-    if (options.initialSeq > lastSeqRef.current) {
-      lastSeqRef.current = options.initialSeq;
-    }
+    controllerRef.current?.updateInitialSeq(options.initialSeq);
   }, [options.initialSeq]);
 
   useEffect(() => {
@@ -37,77 +39,29 @@ export function useMatchSocket(options: UseMatchSocketOptions): ConnectionStatus
       return;
     }
 
-    let disposed = false;
-    let ws: WebSocket | null = null;
-    let retryTimer: number | null = null;
-    let backoffMs = MIN_BACKOFF_MS;
+    const controller = createMatchSocketController({
+      initialSeq: initialSeqRef.current,
+      isDev: import.meta.env.DEV,
+      staleTimeoutMs: 15_000,
+      buildUrl: (since) => {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(
+          callbacksRef.current.matchId,
+        )}&since=${since}`;
+      },
+      onStatus: setStatus,
+      onBall: (ball) => callbacksRef.current.onBall(ball),
+      onCommentary: (seq, text, source) => callbacksRef.current.onCommentary(seq, text, source),
+      onChat: (msg) => callbacksRef.current.onChat(msg),
+      onLeaderboard: (msg) => callbacksRef.current.onLeaderboard(msg),
+      onPredictionScored: (msg) => callbacksRef.current.onPredictionScored(msg),
+    });
 
-    const connect = () => {
-      if (disposed) return;
-
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(
-        callbacksRef.current.matchId,
-      )}&since=${lastSeqRef.current}`;
-
-      setStatus((prev) => (prev === 'Live' ? 'Live' : 'Reconnecting'));
-      ws = new WebSocket(url);
-
-      ws.onopen = () => {
-        if (disposed) return;
-        backoffMs = MIN_BACKOFF_MS;
-        setStatus('Live');
-      };
-
-      ws.onmessage = (event) => {
-        if (disposed) return;
-        try {
-          const msg = JSON.parse(String(event.data)) as WsServerMessage;
-          if (msg.type === 'ball') {
-            if (seenSeqsRef.current.has(msg.seq)) {
-              return;
-            }
-            seenSeqsRef.current.add(msg.seq);
-            if (msg.seq > lastSeqRef.current) {
-              lastSeqRef.current = msg.seq;
-            }
-            callbacksRef.current.onBall(msg);
-          } else if (msg.type === 'commentary') {
-            callbacksRef.current.onCommentary(msg.seq, msg.text, msg.source);
-          } else if (msg.type === 'chat') {
-            callbacksRef.current.onChat(msg);
-          } else if (msg.type === 'leaderboard') {
-            callbacksRef.current.onLeaderboard(msg);
-          } else if (msg.type === 'prediction_scored') {
-            callbacksRef.current.onPredictionScored(msg);
-          }
-        } catch {
-          // Ignore malformed WS payloads
-        }
-      };
-
-      ws.onclose = () => {
-        if (disposed) return;
-        setStatus('Reconnecting');
-        const delay = backoffMs;
-        backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2);
-        retryTimer = window.setTimeout(connect, delay);
-      };
-
-      ws.onerror = () => {
-        ws?.close();
-      };
-    };
-
-    connect();
+    controllerRef.current = controller;
 
     return () => {
-      disposed = true;
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer);
-      }
-      ws?.close();
-      setStatus('Offline');
+      controller.dispose();
+      controllerRef.current = null;
     };
   }, [options.enabled, options.matchId]);
 
