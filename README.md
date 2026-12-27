@@ -149,12 +149,18 @@ ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run verify:live --prefix server  # verify
 
 Errors always use `{ "error": { "code", "message" } }`.
 
-## Test logins
+## Test Logins & Evaluator Access
 
-| Role | Email | Password |
-|---|---|---|
-| Fan | Sign up in the UI or via `POST /api/auth/signup` | Any 8+ character password |
-| Admin | Configured via `ADMIN_EMAIL` | Configured via `ADMIN_PASSWORD` (shared in submission notes) |
+| Role | Email | Password | Access |
+|---|---|---|---|
+| Fan | Self-service signup in the UI (**Sign in → Create account**) or `POST /api/auth/signup` | Any 8+ character password | Predictions, fan chat, leaderboard, Ask the match |
+| Admin | Configured via `ADMIN_EMAIL` env var | Configured via `ADMIN_PASSWORD` env var *(shared privately in submission notes)* | All fan features + `POST /api/matches/demo/simulate` (`401` unauthenticated, `403` for fan, `200` for admin) |
+
+- **Role enforcement:** Signup never reads `role` from the request body; every new account is created with `role = 'fan'`.
+- **Evaluator quick verification:**
+  - Live app: `https://krikbuzz-live-india-ai-open.onrender.com`
+  - Health & AI status: `GET /api/health`, `GET /api/matches/demo/scoreboard`, `GET /api/ai/status`
+  - Full automated live verification: `ADMIN_EMAIL=<email> ADMIN_PASSWORD=<password> npm run verify:live --prefix server`
 
 ## How the AI is kept honest
 
