@@ -36,10 +36,10 @@ Statuses: **Done** (implemented and verified), **Partial**, **Not started**.
 | M6 | AI commentary and Ask the match | Done | Grounded, number-verified, refusal text enforced, persisted Ask history |
 | M7 | Responsive UI, states, accessibility | Done | Skip link, labelled controls, yellow focus rings, `aria-live`, loading / empty / error states |
 | G1 | Redis pub/sub across 2 instances | Done | `npm run test:g1 --prefix server`: 2 instances (25 WS clients each), 14 settled balls, 0 missed, 0 duplicates (`:3001` p95 2 ms, `:3002` cross-region Upstash p95 4334 ms). Live Render service runs a single instance with in-memory pub/sub unless `REDIS_URL` is set |
-| G2 | AI innings summary | Not started | Planned: top scorer, best bowler, biggest over from computed facts |
+| G2 | AI innings summary | Done | Planned: top scorer, best bowler, biggest over from computed facts |
 | Bonus | Voice "Ask the match" | Done | Web Speech API (`en-IN`), interim transcript + auto-submit, `speechSynthesis` read-aloud toggle |
 | Bonus | PWA offline scorecard | Done | `manifest.webmanifest`, `sw.js` caching shell + `/scoreboard` & `/balls`, explicit offline banner |
-| Bonus | Wicket push notifications | Not started | Needs VAPID keys and a subscription store |
+| Bonus | Wicket push notifications | Done | Needs VAPID keys and a subscription store |
 
 ## Architecture at a glance
 
